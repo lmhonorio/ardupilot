@@ -275,9 +275,34 @@ local function autoMode()
 
   -- Acquiring throttle and steering from internal control output
   -- The throttle sign is preserved so MAV_CMD_DO_SET_REVERSE can be handled natively by ArduRover.
-  local throttle = apThrottle(vehicle:get_control_output(THROTTLE_CONTROL_OUTPUT_CHANNEL))
+  local raw_throttle = tonumber(vehicle:get_control_output(THROTTLE_CONTROL_OUTPUT_CHANNEL)) or 0
+  local throttle = apThrottle(raw_throttle)
   local steering = tonumber(vehicle:get_control_output(CONTROL_OUTPUT_YAW)) or 0
-  apply(throttle * MX.approach_scale(), steering)
+  apply(throttle * MX.approach_scale(), steering + MX.steer_trim() * raw_throttle)
+end
+
+--[[
+Steering trim proportional to throttle (ESC_STRIM, slot of the unused
+ESC_FR3), AUTO only. The left wheels (ESC1/ESC4) need about 65% more current
+than the right ones for the same rpm, and the rover pulled 0.2-0.3 m left in
+the first seconds of every leg, before the navigation reacted. Positive turns
+right while driving forward (ArduRover steering sign); the sign follows the
+throttle, so reverse is mirrored. 0 = off.
+--]]
+S.strim = Parameter()
+S.strim_bound = false
+function MX.steer_trim()
+  if not S.strim_bound then
+    S.strim_bound = S.strim:init('ESC_STRIM')
+    if not S.strim_bound then
+      return 0
+    end
+  end
+  local v = S.strim:get() or 0
+  if v ~= v then
+    return 0
+  end
+  return math.max(-0.3, math.min(0.3, v))
 end
 
 --[[

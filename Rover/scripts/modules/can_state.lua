@@ -134,7 +134,14 @@ local PARAM_SPEC = {
     // @User: Advanced
   --]]
   { 28, "HOLD", 0 },
-  { 29, "FR3", 0 },
+  --[[
+    // @Param: ESC_STRIM
+    // @DisplayName: AUTO steering trim per throttle
+    // @Description: Added to the AUTO steering command as this fraction of the throttle, to cancel a constant pull of the rover to one side. Positive turns right while driving forward; reverse is mirrored. Read by mixer.lua. 0 = off. Slot of the unused ESC_FR3.
+    // @Range: -0.3 0.3
+    // @User: Advanced
+  --]]
+  { 29, "STRIM", 0 },
   { 30, "FR4", 0 },
   { 31, "P1", 0 },
   { 32, "I1", 0 },

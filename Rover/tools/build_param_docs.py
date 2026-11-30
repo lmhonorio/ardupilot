@@ -98,6 +98,7 @@ CUSTOM = {
     "ESC_CMD_SEQ": {"d": "Contador de sequência dos comandos ESC_CMD_*.", "s": "1"},
     "ESC_STAT": {"d": "Caminho ativo reportado pelo esc_can (PWM ou CAN).", "s": "1"},
     "ESC_HOLD": {"d": "Freio de translacao: sem comando de frente/re (pivot, alinhamento, parado), A por rpm da velocidade media dos dois lados, contra ela (0 = desligado).", "s": "0.05"},
+    "ESC_STRIM": {"d": "Trim de direcao no AUTO proporcional ao acelerador; positivo vira para a direita andando para frente (0 = desligado).", "s": "0.01"},
     "ESC_TFF": {"d": "Corrente de curva antecipada: A por rpm da diferenca de alvo entre os lados (0 = desligado).", "s": "0.01"},
     "ESC_FR2": {"d": "Fator de escala da roda 2.", "s": "0.001"},
     "ESC_FR3": {"d": "Fator de escala da roda 3.", "s": "0.001"},
