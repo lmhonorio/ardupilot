@@ -24,9 +24,12 @@ feito com o caminho previsto. Ao terminar a missão no AUTO, um relatório HTML
 
   py -3 mode_panel.py
   py -3 mode_panel.py --conn udp:0.0.0.0:14551
-  py -3 mode_panel.py --kick none
+  py -3 mode_panel.py --kick none --conn udp:0.0.0.0:14550
 
-Feche o esc_monitor.py antes: os dois escutam a UDP 14550.
+Escuta a UDP 14560, não a 14550: o HereLink responde ao heartbeat enviado
+para a 14552 na porta de onde ele saiu. Assim o esc_monitor.py e o Mission
+Planner podem continuar com a 14550 ao mesmo tempo. Com --kick none nada
+chega na 14560; nesse caso use --conn com a porta que recebe o MAVLink.
 """
 
 import argparse
@@ -107,6 +110,10 @@ SD_FORMAT_WAIT_S = 60.0
 RATE_HZ = 10.0
 WINDOW_S = 20.0
 HERELINK_KICK = "192.168.43.1:14552"
+# Not 14550: the HereLink answers the heartbeat sent to HERELINK_KICK on the
+# port it came from, so the panel gets its own stream here and leaves 14550 to
+# esc_monitor / Mission Planner.
+UDP_PORT = 14560
 HTTP_PORT = 8765
 HMI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hmi")
 
@@ -4058,8 +4065,9 @@ def lan_addresses():
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Interface local do rover")
-    ap.add_argument("--conn", default="udp:0.0.0.0:14550",
-                    help="udp:HOST:PORTA, udpout:HOST:PORTA ou tcp:HOST:PORTA")
+    ap.add_argument("--conn", default="udp:0.0.0.0:%d" % UDP_PORT,
+                    help="udp:HOST:PORTA, udpout:HOST:PORTA ou tcp:HOST:PORTA "
+                         "(padrao udp:0.0.0.0:%d)" % UDP_PORT)
     ap.add_argument("--kick", default=HERELINK_KICK,
                     help="com udp, manda heartbeat para HOST:PORTA para o HereLink transmitir "
                          "(padrao %s; 'none' desliga)" % HERELINK_KICK)
