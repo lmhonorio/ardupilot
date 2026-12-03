@@ -158,9 +158,10 @@ class Navigation:
         if gps is None:
             reason = self.gps_wait_reason()
             if reason:
-                raise ValueError(reason + '. Aguarde ou informe o GPS do ponto de recarga.')
-            lat, lon = waypoint_gps(selected, self.live.pose_at(self.geo['stamp']), self.geo)
-            location = dict(latitude=lat, longitude=lon, source='mavros', stamp=self.geo['stamp'])
+                location = dict(latitude=None, longitude=None, source='unavailable', reason=reason)
+            else:
+                lat, lon = waypoint_gps(selected, self.live.pose_at(self.geo['stamp']), self.geo)
+                location = dict(latitude=lat, longitude=lon, source='mavros', stamp=self.geo['stamp'])
         else:
             if (not isinstance(gps, list) or len(gps) != 2 or
                     not all(type(v) in (int, float) and math.isfinite(v) for v in gps) or

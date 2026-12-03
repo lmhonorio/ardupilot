@@ -124,3 +124,23 @@ class Aproximacao:
             v = min(v, max(0., remaining)*.55)
         self.last_stamp = stamp
         return v, w, distance, done
+
+
+class Percurso:
+    def __init__(self, goal, wall=None):
+        from ordem_xy import docking_points
+        self.points = docking_points(goal, wall) if wall is not None else [goal]
+        self.index = 0
+        self.arrival = Aproximacao(goal, wall)
+
+    def step(self, pose, stamp):
+        if self.index < len(self.points)-1 and math.dist(pose[:2], self.points[self.index]) <= .12:
+            self.index += 1
+        if self.index == len(self.points)-1:
+            return self.arrival.step(pose, stamp)
+        v, w, distance = command(pose, self.points[self.index])
+        return v, w, distance, False
+
+    @property
+    def stage(self):
+        return 'destino' if self.index == len(self.points)-1 else ('5 m', '3 m')[self.index]

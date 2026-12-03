@@ -102,7 +102,7 @@ class Envio:
 
     def deliver(self, meta, points, track, save_map, *, archive_only=False):
         try:
-            name = save_map(self.folder, points, meta.get('map_id'))
+            name = save_map(self.folder, points, meta.get('map_id') if archive_only else None)
             meta['map'] = name
             atomic(self.folder/(name+'.json'), json.dumps(dict(track, map_id=meta.get('map_id'), docking=meta)).encode())
             if 'map_id' in meta:
@@ -112,7 +112,7 @@ class Envio:
                 if archive_only:
                     args.append('--substituir')
                 reply = json.loads(self.remote_command(args, data))
-                if reply['sha256'] != digest:
+                if (archive_only or not reply.get('preserved')) and reply['sha256'] != digest:
                     raise ValueError('Revisão de mapa não confirmada')
                 if archive_only:
                     info = 'parede cadastrada' if reply['dock'] else 'sem parede calibrada para docking'

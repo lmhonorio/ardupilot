@@ -16,7 +16,7 @@ from sensor_msgs.msg import PointCloud2
 
 from common.ros_cloud import cloud_xyz
 from docking_apriltag.entrar import Controle, stamp
-from localizacao_xy import Aproximacao, Localizacao
+from localizacao_xy import Localizacao, Percurso
 from servidor import Map
 
 
@@ -50,7 +50,7 @@ def domain(name, number):
 def navigate(meta, reference, cancelled, update, passive=False):
     registration = Localizacao(reference)
     geometry = Map(meta['yaw'], meta['sign'] == -1, meta['origin'])
-    approach = Aproximacao(meta['goal'], meta.get('wall_center'))
+    approach = Percurso(meta['goal'], meta.get('wall_center'))
     flip = np.array([1, meta['sign'], meta['sign']], dtype=np.float32)
     latest = None
     def pair(scan, odom):
@@ -69,6 +69,8 @@ def navigate(meta, reference, cancelled, update, passive=False):
         ctl = mission = None
         if not passive:
             node = stack.enter_context(domain('controlar_docking_xy', int(os.getenv('ROS_DOMAIN_ID', 20))))
+            from home_xy import HomeDestino
+            home = HomeDestino(node, meta)
             ctl = Controle(node)
             def finish(exc_type, exc, traceback):
                 ctl.finish(require_hold=exc_type is None)
@@ -145,8 +147,8 @@ def navigate(meta, reference, cancelled, update, passive=False):
                 else:
                     matches += 1
                     last_good = time.monotonic()
-                    v, w, distance, done = approach.step(pose, ts)
-                    result = dict(pose=pose, distance=distance, residual=residual)
+                    result = dict(pose=pose, distance=math.dist(pose[:2], meta['goal']),
+                                  approach_points=approach.points, residual=residual)
                     if passive and matches >= 3:
                         return result
                     if mission is not None and matches >= 3 and ctl.phase=='preparo':
@@ -156,8 +158,19 @@ def navigate(meta, reference, cancelled, update, passive=False):
                                     not matches_handoff(mission.refresh(), meta)):
                                 raise ValueError('Comando da missão deixou de estar ativo')
                         ctl.request_guided(expected_mode='AUTO')
-                    if matches < 3:
+                    if passive or matches < 3:
                         v = w = 0.
+                        if ctl is not None and ctl.phase == 'controle':
+                            ctl.velocity(0., 0.)
+                        continue
+                    previous_stage = approach.index
+                    v, w, distance, done = approach.step(pose, ts)
+                    with ctl.lock:
+                        ctl.check()
+                        result['home_status'] = home.step(pose, ts)
+                    result.update(stage=approach.stage, leg_index=approach.index, leg_distance=distance)
+                    if previous_stage != approach.index:
+                        best_distance, last_progress = math.inf, last_good
                     if distance < best_distance - .02:
                         best_distance = distance
                         last_progress = last_good

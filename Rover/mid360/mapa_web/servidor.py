@@ -29,13 +29,13 @@ HERE = Path(__file__).resolve().parent
 DISPLAY_LIMIT = 45000
 POINT_LIMIT = 1000000
 WEB_MAP_DEPTH_BELOW_LIDAR_M = 0.20
-WEB_MAP_MIN_RANGE_XY_M = 0.60
+WEB_MAP_MIN_RANGE_XY_M = 0.50
 HEADER = ('ply\nformat binary_little_endian 1.0\nelement vertex {}\n'
           'property float x\nproperty float y\nproperty float z\nend_header\n')
 
 
 class Map:
-    def __init__(self, yaw_offset=0., inverted=True, lidar_origin=(0., 0., 0.), radius=.60,
+    def __init__(self, yaw_offset=0., inverted=True, lidar_origin=(0., 0., 0.), radius=WEB_MAP_MIN_RANGE_XY_M,
                  *, max_depth_below_lidar=None, min_range_xy=0., keep_tag_scans=False, stable_seconds=0.):
         self.cells = {}
         self.stable_seconds = stable_seconds
@@ -309,6 +309,34 @@ def saved_maps(folder):
     return [name for _, _, name in sorted(revisions, reverse=True)]
 
 
+def resume_live_map(live, folder, name):
+    """Resume a desktop handover only within the same running FAST-LIO session."""
+    if not re.fullmatch(r'[0-9]{8}-[0-9]{6}-[0-9a-f]{8}(?:-id-[0-9]{1,6})?', name):
+        raise ValueError('Cópia da coleta inválida')
+    track = json.loads((folder/(name+'.json')).read_bytes())
+    meta = track['docking']
+    instance = subprocess.check_output(ssh_command(
+        "docker inspect -f '{{.Id}} {{.State.StartedAt}} {{.State.Running}}' rover-mid360-fastlio"),
+        timeout=12, text=True).strip()
+    if (instance != track['fast_lio_instance'] or not instance.endswith(' true') or
+            not 0 <= time.time()-track['checkpoint_time'] < 120 or
+            meta['frame'] != 'camera_init' or meta['sign'] != live.axis_sign or
+            meta['yaw'] != live.yaw_offset or meta['origin'] != live.lidar_origin.tolist() or
+            track['radius'] != live.search_radius or meta['stable_seconds'] != live.stable_seconds):
+        raise ValueError('Sessão FAST-LIO ou montagem incompatível com a cópia da coleta')
+    points = load_points(folder/(name+'.ply'))
+    cells = dict(zip(map(tuple, np.floor(points/.10).astype(np.int64)), points))
+    if len(cells) != len(points):
+        raise ValueError('Voxels duplicados na cópia da coleta')
+    live.collection = meta['collection']
+    live.cells = cells
+    live.trail = track['trail']
+    live.exclusion = meta['exclusion']
+    live.tag_overlay = track.get('tag_overlay')
+    if meta.get('wall'):
+        live.dock_walls[meta['map_id']] = meta['wall']
+
+
 def ssh_command(command):
     remote = os.environ.get('ROVER_REMOTE', '')
     if not re.fullmatch(r'[a-zA-Z0-9_.-]+@[a-zA-Z0-9_.-]+', remote):
@@ -337,7 +365,7 @@ def main():
     parser.add_argument('--navegar', action='store_true', help='Habilita navegação GUIDED e preparo de missão AUTO pelo MAVROS físico')
     parser.add_argument('--config-apriltag', type=Path,
                         default=HERE.parents[1]/'companion/config/docking_apriltag.yaml')
-    parser.add_argument('--raio', type=float, default=.60, help='Raio de proteção centrado no MID360 em metros (padrão 0,60)')
+    parser.add_argument('--raio', type=float, default=WEB_MAP_MIN_RANGE_XY_M, help='Raio de captura centrado no MID360 em metros (padrão %(default)s)')
     parser.add_argument('--piso-z', type=float, help='Z do piso no mapa corrigido, positivo para cima (m)')
     parser.add_argument('--altura', type=float, help='Altura a proteger acima do piso (m)')
     parser.add_argument('--montagem', choices=('invertida','normal'), default='invertida')
@@ -358,6 +386,9 @@ def main():
     live = Map(math.radians(args.frente_graus), args.montagem == 'invertida', mapping['extrinsic_T'],
                args.raio, max_depth_below_lidar=WEB_MAP_DEPTH_BELOW_LIDAR_M,
                min_range_xy=WEB_MAP_MIN_RANGE_XY_M, keep_tag_scans=args.navegar, stable_seconds=10.)
+    resume = os.environ.pop('ROVER_MAPA_RETOMAR', '')
+    if resume:
+        resume_live_map(live, folder, resume)
     restart_requested = threading.Event()
     tag_busy = False
     operation = ''
@@ -607,9 +638,14 @@ def main():
                         charging = nav.charging_point(key, collection, body.get('xy'), body.get('gps'))
                         meta, points, track = nav.onboard.prepare(live, charging['xy'], collection, key=key)
                         meta['charging_point'] = charging
-                        if live.tag_overlay and live.tag_overlay['id'] == key:
-                            track['tag_overlay'] = live.tag_overlay
+                        overlay = live.tag_overlay
+                        if overlay and overlay['id'] == key and overlay['collection'] == collection:
+                            track['tag_overlay'] = overlay
+                            if meta['wall'] is None and overlay.get('depth') == 'parede':
+                                meta['wall'] = overlay['wall']
                     result = nav.onboard.deliver(meta, points, track, save_map, archive_only=True)
+                    if charging['gps']['source'] == 'unavailable':
+                        result += ' Sem posição GPS no salvamento.'
                     self.send(result.encode(), 'text/plain; charset=utf-8')
                     return
                 with nav.lock, live.lock:
@@ -627,7 +663,10 @@ def main():
                 except OSError:
                     (folder/(name+'.ply')).unlink()
                     raise
-                self.send(f'Mapa {key} salvo no PC ({name}.ply)'.encode(), 'text/plain; charset=utf-8')
+                result = f'Mapa {key} salvo no PC ({name}.ply).'
+                if charging['gps']['source'] == 'unavailable':
+                    result += ' Sem posição GPS no salvamento.'
+                self.send(result.encode(), 'text/plain; charset=utf-8')
             except (OSError, ValueError) as exc:
                 self.send(str(exc).encode(), 'text/plain; charset=utf-8', 409)
 
@@ -729,7 +768,7 @@ def main():
                     restart_requested.clear()
             initial = False
             try:
-                if action != 'reconnect':
+                if action != 'reconnect' and not (action == 'initial' and resume):
                     command = (ssh_command('docker restart rover-mid360-fastlio') if action == 'estimator'
                                else [str(pipeline/'iniciar.sh'), '--sem-rviz'])
                     with child_process(command) as process:

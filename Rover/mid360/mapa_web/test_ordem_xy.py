@@ -121,6 +121,46 @@ class OrdemXY(unittest.TestCase):
             np.testing.assert_allclose(command['goal'], [4,6.5])
             np.testing.assert_allclose(cloud, np.c_[4-self.map[:,1],5+self.map[:,0],1+self.map[:,2]], atol=1e-6)
             self.assertEqual(command['reference_sha256'], digest)
+            np.testing.assert_allclose(command['approach_points'], [[4,1.5],[4,3.5],[4,6.5]])
+
+            # A saved charging point follows the same rigid transform as the cloud.
+            for gps in [dict(source='unavailable', latitude=None, longitude=None),
+                        dict(source='mavros', latitude=-21., longitude=-43.)]:
+                charge = dict(xy=[1.5,.2], gps=gps)
+                data = ordem_xy.encode(dict(meta, charging_point=charge, goal=charge['xy']), self.map)
+                ordem_xy.store_map(data, hashlib.sha256(data).hexdigest(), replace_wall=True)
+                target, _ = ordem_xy.prepared_reference(live)
+                np.testing.assert_allclose(target['goal'], [3.8,6.5])
+                self.assertEqual(target['home_gps'], gps)
+                for p, length in zip(target['approach_points'], [5,3,0]):
+                    self.assertAlmostEqual(math.dist(p, target['goal']), length)
+                    axis = np.array(target['goal'])-live['wall']['center'][:2]
+                    np.testing.assert_allclose(p, target['goal']+axis*length/np.linalg.norm(axis))
+
+    def test_entrada_em_tres_etapas_a_partir_de_varios_rumos(self):
+        from localizacao_xy import Percurso
+        for x,y,yaw in [(0.,0.,0.), (2.,2.,-1.), (-7.,.4,2.8), (-3.,0.,0.)]:
+            with self.subTest(pose=(x,y,yaw)):
+                pose = [x,y,0.,yaw]
+                path = Percurso([0.,0.], [.5,0.,.4])
+                visited = []
+                for tick in range(4000):
+                    index = path.index
+                    v,w,d,done = path.step(pose, tick*.05)
+                    if path.index != index:
+                        visited.append((index, math.dist(pose[:2], path.points[index])))
+                    if done:
+                        break
+                    pose[0] += v*math.cos(pose[3])*.05
+                    pose[1] += v*math.sin(pose[3])*.05
+                    pose[3] += w*.05
+                self.assertTrue(done)
+                self.assertEqual([i for i, _ in visited], [0,1])
+                self.assertTrue(all(d<=.12 for _,d in visited))
+                self.assertLessEqual(d,.02)
+        with self.assertRaisesRegex(ValueError, 'eixo'):
+            Percurso([0.,0.], [0.,0.,.4])
+
 
     def test_sobrescrever_mapa_preserva_referencia_calibrada(self):
         wall = dict(center=[2,0,.4], across=[0,-1,0], up=[0,0,1], width_m=1., height_m=.8)
@@ -139,9 +179,43 @@ class OrdemXY(unittest.TestCase):
                 self.assertEqual(response, dict(map_id=0, sha256=new_hash, dock=False))
             self.assertEqual((folder/'0.xy').read_bytes(), new)
             self.assertEqual((folder/'anteriores'/f'0-{old_hash}.xy').read_bytes(), old)
-            with self.assertRaisesRegex(ValueError, 'Calibre a parede'):
+            with self.assertRaisesRegex(ValueError, 'mapa 0 na Raspberry está salvo sem a parede'):
                 ordem_xy.prepared_reference(dict(original, tag_id=0))
             self.assertEqual(ordem_xy.status()['state'], 'livre')
+
+    def test_grava_recarga_no_pc_e_na_pi_e_preserva_em_ordem_xy(self):
+        import json
+        import threading
+        from envio_xy import Envio
+        from servidor import save_map
+
+        with tempfile.TemporaryDirectory() as tmp, patch.object(threading.Thread, 'start'):
+            folder = Path(tmp)
+            pi = folder/'pi'
+            pi.mkdir()
+            client = Envio('rover@teste', folder)
+            def remote(args, payload):
+                if args[0] == 'cadastrar':
+                    result = ordem_xy.store_map(payload, args[1], replace_wall=args[2:] == ['--substituir'])
+                else:
+                    self.assertEqual(args[0], 'receber')
+                    result = ordem_xy.receive(payload, args[1])
+                return json.dumps(result).encode()
+            meta = dict(self.meta, map_id=0, stable_seconds=10)
+            with patch.object(ordem_xy, 'ROOT', pi), patch.object(client, 'remote_command', remote):
+                for xy, lat in [([1., 2.], -21.), ([2., 3.], -22.)]:
+                    charge = dict(xy=xy, source='manual', gps=dict(latitude=lat, longitude=-43., datum='WGS84', source='manual'))
+                    saved = dict(meta, charging_point=charge, goal=xy)
+                    client.deliver(saved, self.map, {}, save_map, archive_only=True)
+                    local = json.loads((folder/(saved['map']+'.json')).read_text())['docking']
+                    current = (pi/'mapas/0.xy').read_bytes()
+                    target, _ = ordem_xy.decode(current)
+                    self.assertEqual(local['charging_point'], charge)
+                    self.assertEqual(target['charging_point'], charge)
+                    self.assertEqual(target['goal'], xy)
+                self.assertEqual(ordem_xy.status()['state'], 'livre')
+                client.deliver(dict(meta), self.map, {}, save_map)
+                self.assertEqual((pi/'mapas/0.xy').read_bytes(), current)
 
     def test_frenagem_sem_girar_apos_cruzar(self):
         from localizacao_xy import Aproximacao
@@ -197,6 +271,9 @@ class OrdemXY(unittest.TestCase):
         plan = Msg(current_seq=1,waypoints=[Msg(**dict(vars(wp),command=16)),wp])
         key, token = marker(plan)
         self.assertIsNone(key)
+        plan.waypoints[0].x_lat = -22.
+        plan.waypoints[0].z_alt = 142.
+        self.assertEqual(marker(plan)[1], token)
         self.assertTrue(matches_handoff(plan, dict(map_id=7,mission_token=token)))
         self.assertFalse(matches_handoff(plan, dict(map_id=7,mission_token='outra')))
         wp.param1=0.

@@ -70,6 +70,39 @@ class Navegacao(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Saia de AUTO'):
             nav.prepare_auto([4.,0.])
 
+    def test_recarga_usa_tag_ou_marcacao_e_gps_contemporaneo(self):
+        from missions.geometry import local_position
+        live = Map()
+        nav = Navigation(live, NS(navegar=False))
+        stamp = time.monotonic()
+        nav.clock = (stamp, 0., 0.)
+        nav.geo_time = live.pose_stamp = live.pose_time = stamp
+        live.pose = [3., 0., 0., 0.]
+        live.pose_samples.extend([(stamp-.3, self.pose), (stamp, live.pose)])
+        nav.geo = dict(mode='AUTO', reason='', lat=-21., lon=-43., heading=90., stamp=stamp-.3)
+        live.tag_overlay = dict(id=0, collection=live.collection, destination=[5., 0., .2])
+        charge = nav.charging_point(0, live.collection, None, None)
+        self.assertEqual((charge['source'], charge['xy']), ('apriltag', [5., 0.]))
+        gps = charge['gps']
+        np.testing.assert_allclose(local_position(gps['latitude'], gps['longitude'], (-21.,-43.)),
+                                   [0.,5.], atol=.001)
+        self.assertIn('Saia de AUTO',nav.auto_wait_reason())
+        with self.assertRaisesRegex(ValueError, 'desse ID'):
+            nav.charging_point(1, live.collection, None, None)
+        nav.geo['stamp'] -= 2
+        missing = nav.charging_point(0, live.collection, None, None)
+        self.assertEqual(missing['xy'], [5., 0.])
+        self.assertEqual(missing['gps']['source'], 'unavailable')
+        self.assertIsNone(missing['gps']['latitude'])
+        self.assertIsNone(missing['gps']['longitude'])
+        self.assertIn('contemporâneas', missing['gps']['reason'])
+        manual = nav.charging_point(0, live.collection, [0., 0.], [-22., -44.])
+        self.assertEqual(manual['xy'], [0., 0.])
+        self.assertEqual(manual['gps'], dict(latitude=-22., longitude=-44., datum='WGS84', source='manual'))
+        for xy, coords in [([True,0.], None), ([1.,2.],[0.,181.]), ([1.,2.],[float('nan'),0.])]:
+            with self.assertRaises(ValueError):
+                nav.charging_point(0, live.collection, xy, coords)
+
     def test_xy_com_origem_vertical_arbitraria(self):
         points = np.vstack([self.ground, self.wall])
         expected = route(points, self.pose, [3., 0.], .3, 0., .8)
@@ -123,7 +156,7 @@ class Navegacao(unittest.TestCase):
             m.add(msg)
         np.testing.assert_allclose(m.snapshot(), [[1., 2., -.4]])
 
-    def test_circulo_de_60cm_acompanha_o_lidar_antes_da_estabilidade(self):
+    def test_circulo_de_50cm_acompanha_o_lidar_antes_da_estabilidade(self):
         m = Map(inverted=True, lidar_origin=(.25, 0., 0.), min_range_xy=WEB_MAP_MIN_RANGE_XY_M,
                 keep_tag_scans=True, stable_seconds=1.)
         header = NS(frame_id='camera_init', stamp=NS(sec=0, nanosec=0))
@@ -135,17 +168,18 @@ class Navegacao(unittest.TestCase):
             with patch('common.ros_cloud.cloud_xyz', return_value=np.array(xyz, dtype='f4')):
                 return m.add(scan, odom)
 
+        self.assertEqual(m.search_radius, .50)
         for second in (1, 2, 3):
-            observe(second, [[.40, .40, -2.], [.599, 0., 0.], [.60, 0., 0.]])
-        np.testing.assert_allclose(m.snapshot(), [[.60, 0., 0.]])
+            observe(second, [[.30, .35, -2.], [.499, 0., 0.], [.50, 0., 0.]])
+        np.testing.assert_allclose(m.snapshot(), [[.50, 0., 0.]])
         self.assertFalse(m.pending)
         self.assertEqual(len(m.tag_scans[-1][1]), 3)
 
-        pos.x += 1.
+        pos.x += .875
         for second in (4, 5, 6):
-            observe(second, [[1.1, .2, -2.], [.60, 0., 0.], [0., 0., 0.]])
+            observe(second, [[1.1, .2, -2.], [.50, 0., 0.], [0., 0., 0.]])
         self.assertFalse(m.pending)
-        np.testing.assert_allclose(sorted(m.snapshot().tolist()), [[0., 0., 0.], [.60, 0., 0.]])
+        np.testing.assert_allclose(sorted(m.snapshot().tolist()), [[0., 0., 0.], [.50, 0., 0.]])
         header.stamp.sec += 1
         self.assertIsNone(m.add(scan))
 

@@ -87,6 +87,7 @@ cscope.po.out
 dataflash.bin
 eeprom.bin
 index.html
+!Rover/mid360/mapa_web/index.html
 logs/
 mav.log
 mav.log.raw

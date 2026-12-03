@@ -14,7 +14,7 @@ import numpy as np
 import ordem_xy as orders
 
 
-def marker(plan):
+def marker(plan, *, legacy_home=False):
     if not plan or not plan.waypoints or plan.current_seq != len(plan.waypoints)-1:
         return None
     wp = plan.waypoints[-1]
@@ -27,6 +27,10 @@ def marker(plan):
         return None
     items = [[w.command, w.frame, w.param1,w.param2,w.param3,w.param4,w.x_lat,w.y_long,w.z_alt]
              for w in plan.waypoints]
+    # ArduRover exposes HOME at seq=0. Updating HOME during docking must not
+    # make the same final mission item look like a new mission.
+    if len(items) > 1 and not legacy_home:
+        items[0] = items[0][:6]
     token = hashlib.sha256(json.dumps(items).encode()).hexdigest()
     return key, token
 
@@ -266,8 +270,10 @@ def main(check_id=None, config_path='/config/docking_apriltag.yaml'):
                         claim.unlink(missing_ok=True)
                 continue
             key, token = item
-            if claim.exists() and claim.read_text()==token:
-                continue
+            if claim.exists():
+                previous = claim.read_text()
+                if previous == token or previous == marker(plan, legacy_home=True)[1]:
+                    continue
             def active():
                 return auto() and marker(feed.refresh())==item
             try:

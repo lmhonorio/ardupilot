@@ -1,0 +1,113 @@
+--- global_position.cpp
++++ global_position.cpp
+@@ -16,9 +16,13 @@
+  * @{
+  */
+ 
+-#include <angles/angles.h>
++#include <cmath>
+ 
+ #include <string>
++#include <array>
++#include <chrono>
++#include <mutex>
++#include <tuple>
+ #include <tf2_eigen/tf2_eigen.hpp>
+ #include <GeographicLib/Geocentric.hpp>     // NOLINT
+ 
+@@ -65,6 +69,8 @@
+     rot_cov(99999.0)
+   {
+     enable_node_watch_parameters();
++    amsl_pub = node->create_publisher<std_msgs::msg::Float64>("~/altitude_amsl", rclcpp::SensorDataQoS());
++    receiver_pub = node->create_publisher<std_msgs::msg::UInt32>("~/raw/receiver", rclcpp::SensorDataQoS());
+ 
+     // general params
+     //! Coordinate frame used for the global position topics.
+@@ -176,6 +182,7 @@
+   {
+     return {
+       make_handler(&GlobalPositionPlugin::handle_gps_raw_int),
++      make_handler(&GlobalPositionPlugin::handle_gps2_raw),
+       // GPS_STATUS: there no corresponding ROS message, and it is not supported by APM
+       make_handler(&GlobalPositionPlugin::handle_global_position_int),
+       make_handler(&GlobalPositionPlugin::handle_gps_global_origin),
+@@ -236,6 +243,52 @@
+     mavlink::common::msg::GPS_RAW_INT & raw_gps,
+     plugin::filter::SystemAndOk filter [[maybe_unused]])
+   {
++    handle_receiver(0, msg, raw_gps);
++  }
++
++  void handle_gps2_raw(
++    const mavlink::mavlink_message_t * msg,
++    mavlink::common::msg::GPS2_RAW & raw_gps,
++    plugin::filter::SystemAndOk)
++  {
++    handle_receiver(1, msg, raw_gps);
++  }
++
++  using Clock = std::chrono::steady_clock;
++  struct Receiver {
++    Clock::time_point updated{};
++    std::tuple<int, int64_t, int, int> quality{};
++    uint64_t fix_time{};
++  };
++  std::array<Receiver, 2> receivers{};
++  std::mutex receiver_mutex;
++  size_t selected = 0;
++  rclcpp::Publisher<std_msgs::msg::Float64>::SharedPtr amsl_pub;
++  rclcpp::Publisher<std_msgs::msg::UInt32>::SharedPtr receiver_pub;
++
++  template<typename Raw>
++  void handle_receiver(size_t index, const mavlink::mavlink_message_t * msg, const Raw & raw_gps)
++  {
++    const auto now = Clock::now();
++    std::lock_guard<std::mutex> guard(receiver_mutex);
++    auto & rx = receivers[index];
++    // Repeated last-fix timestamps do not refresh a cached 3D position.
++    if (raw_gps.fix_type < 3 || !raw_gps.time_usec || raw_gps.time_usec != rx.fix_time) {
++      rx.updated = now;
++      rx.fix_time = raw_gps.time_usec;
++    }
++    rx.quality = {raw_gps.fix_type, -(raw_gps.h_acc ? int64_t(raw_gps.h_acc) : INT64_MAX),
++      -int(raw_gps.eph), raw_gps.satellites_visible == 255 ? -1 : int(raw_gps.satellites_visible)};
++    const auto fresh = [&](size_t i) { return now - receivers[i].updated < std::chrono::seconds(2); };
++    const size_t other = 1 - index;
++    if (!fresh(index) || (fresh(other) && (receivers[other].quality > rx.quality ||
++        (receivers[other].quality == rx.quality && selected == other)))) {
++      return;
++    }
++    selected = index;
++    std_msgs::msg::UInt32 receiver;
++    receiver.data = index + 1;
++    receiver_pub->publish(receiver);
+     using sensor_msgs::msg::NavSatFix;
+     using sensor_msgs::msg::NavSatStatus;
+ 
+@@ -284,7 +337,7 @@
+       raw_gps.cog != UINT16_MAX)
+     {
+       double speed = raw_gps.vel / 1E2;                         // m/s
+-      double course = angles::from_degrees(raw_gps.cog / 1E2);  // rad
++      double course = raw_gps.cog * (M_PI / 18000.);  // rad
+ 
+       auto vel = geometry_msgs::msg::TwistStamped();
+ 
+@@ -346,6 +399,16 @@
+     fix.position_covariance = raw_fix.position_covariance;
+     fix.position_covariance_type = raw_fix.position_covariance_type;
+ 
++    {
++      std::lock_guard<std::mutex> guard(receiver_mutex);
++      if (Clock::now() - receivers[selected].updated >= std::chrono::seconds(2)) {
++        fix.status.status = sensor_msgs::msg::NavSatStatus::STATUS_NO_FIX;
++        fill_unknown_cov(fix);
++      }
++    }
++    std_msgs::msg::Float64 amsl;
++    amsl.data = gpos.alt / 1E3;
++    amsl_pub->publish(amsl);
+     relative_alt.data = gpos.relative_alt / 1E3;                                // in meters
+     compass_heading.data = (gpos.hdg != UINT16_MAX) ? gpos.hdg / 1E2 : NAN;     // in degrees
+ 

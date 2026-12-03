@@ -110,6 +110,10 @@ def store_map(payload, digest, *, replace_wall=False):
         if target.exists():
             previous = target.read_bytes()
             old, _ = decode(previous)
+            if not replace_wall and old.get('charging_point') and not meta.get('charging_point'):
+                # An XY movement order has its own cloud and goal. Keep the station registry.
+                return dict(map_id=key, sha256=hashlib.sha256(previous).hexdigest(),
+                            dock=bool(old.get('wall')), preserved=True)
             if old.get('wall') and not meta.get('wall'):
                 if not replace_wall:
                     raise ValueError('O ID já possui parede cadastrada. Use Salvar mapa por ID para substituí-la.')
@@ -119,6 +123,15 @@ def store_map(payload, digest, *, replace_wall=False):
                 atomic(archive/f'{key}-{revision}.xy', previous)
         atomic(target, payload)
     return dict(map_id=key, sha256=digest, dock=bool(meta.get('wall')))
+
+
+def docking_points(goal, center):
+    outward = np.asarray(goal, dtype=float) - np.asarray(center[:2], dtype=float)
+    length = np.linalg.norm(outward)
+    if not math.isfinite(length) or length < .02:
+        raise ValueError('Destino coincidente com a tag; eixo de entrada indefinido')
+    direction = outward / length
+    return [(goal + offset * direction).tolist() for offset in (5., 3., 0.)]
 
 
 def prepared_reference(request):
@@ -133,6 +146,11 @@ def prepared_reference(request):
     if saved.get('map_id') != key or saved.get('kind') != 'mapa':
         raise ValueError('Cadastro de mapa inconsistente')
     wall, observed = saved.get('wall'), request.get('wall')
+    if wall is None:
+        raise ValueError(f'O mapa {key} na Raspberry está salvo sem a parede do dock. '
+                         f'Calibre a parede e use “Salvar mapa por ID” com o número {key}.')
+    if observed is None:
+        raise ValueError(f'A parede da tag {key} ainda não foi medida nesta coleta.')
     for item in (wall, observed):
         check_wall(item)
     if (saved['sign'] != request['sign'] or abs(saved['yaw']-request['yaw']) > .01 or
@@ -145,14 +163,30 @@ def prepared_reference(request):
         return math.atan2(y, x)
     angle = heading(observed)-heading(wall)
     c, s = math.cos(angle), math.sin(angle)
-    transformed = (points-wall['center']) @ np.array([[c,s,0],[-s,c,0],[0,0,1]]) + observed['center']
+    rotation = np.array([[c,s,0],[-s,c,0],[0,0,1]])
+    transformed = (points-wall['center']) @ rotation + observed['center']
     center = np.array(observed['center'][:2])
     delta = center-np.array(request['pose'][:2])
     length = np.linalg.norm(delta)
     if not .50 <= length <= 30:
         raise ValueError('Distância à parede fora do intervalo de aproximação')
-    goal = (center-.50*delta/length).tolist()
+    if 'charging_point' in saved:
+        charge = saved['charging_point']
+        xy = charge.get('xy') if isinstance(charge, dict) else None
+        if (not isinstance(xy, list) or len(xy) != 2 or
+                not all(type(v) in (int, float) and math.isfinite(v) for v in xy)):
+            raise ValueError('Ponto de recarga X,Y inválido no mapa cadastrado')
+        goal = ((np.asarray(xy)-wall['center'][:2]) @ rotation[:2,:2] + center).tolist()
+    else:
+        # Legacy station maps contain only the wall and the 50 cm standoff.
+        across = np.asarray(observed['across'][:2])
+        normal = np.array([-across[1], across[0]]) / np.linalg.norm(across)
+        if normal @ delta < 0:
+            normal = -normal
+        goal = (center-.50*normal).tolist()
     meta = dict(request, kind='docking', goal=goal, wall_center=observed['center'],
+                approach_points=docking_points(goal, center),
+                home_gps=(saved.get('charging_point') or {}).get('gps'),
                 reference_sha256=hashlib.sha256(payload).hexdigest())
     return meta, transformed
 
@@ -189,7 +223,7 @@ def receive(payload, digest):
                 raise ValueError('Docking já acionado nesta execução da missão')
             atomic(claim, token.encode())
         atomic(path, payload)
-        record('recebida', id=m['id'], goal=m['goal'], collection=m['collection'], sha256=digest, map_id=m.get('map_id'))
+        record('recebida', id=m['id'], goal=m['goal'], approach_points=m.get('approach_points'), collection=m['collection'], sha256=digest, map_id=m.get('map_id'))
         return status()
 
 
@@ -227,11 +261,12 @@ def worker():
                 raise ValueError('Integridade do mapa não confirmada')
             m, points = decode(payload)
             def update(**kw):
-                record('executando', **old, **kw)
+                old.update(kw)
+                record('executando', **old)
             result = navigate(m, points, (ROOT/(job+'.cancel')).exists, update)
-            record('concluída', **old, **result)
+            record('concluída', **dict(old, **result))
         except Exception as exc:
-            record('interrompida', **old, message=str(exc))
+            record('interrompida', **dict(old, message=str(exc)))
             print(f'{job}: {exc}', file=sys.stderr, flush=True)
 
 

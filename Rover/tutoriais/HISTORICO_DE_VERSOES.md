@@ -1,14 +1,30 @@
 # Histórico de versões do rover
 
-## 03/12/2026 · Em preparação · Docking por mapa e câmera Samsung sob demanda
+## 03/12/2026 · Docking em três etapas e seleção do melhor GPS no MAVROS
 
-**Título sugerido para o commit**
+**Commit** `feat(rover): alinha o docking em três etapas e seleciona o melhor GPS`
 
-```text
-feat(rover): integra docking por mapa e câmera Samsung sob demanda
-```
+**Revisão de base** `7b9b8c1300` na branch `roverCitenel`.
 
-**Base de comparação.** Na branch `roverCitenel`, o último commit é `00432c514f`, de 13/11/2026, com o título `rasp 5 - lidar real`. Aquela revisão já continha a aquisição do MID360 físico, o FAST-LIO na Raspberry e o gerenciador de missões. Esta primeira entrada documenta o conjunto de mudanças acumuladas na árvore de trabalho desde então. O Git atribuirá o identificador da nova revisão quando o commit for criado.
+### Mudanças para o operador
+
+- **Entrada no dock.** Quando a missão em AUTO chega ao item final de docking, a Raspberry identifica o AprilTag e carrega o mapa da estação. Em cada carga, projeta dois pontos sobre a reta que parte da tag e passa pelo destino, no lado da entrada. Em GUIDED, o rover visita o ponto a 5 m do destino, passa pelo de 3 m e segue até o ponto de recarga. Ao parar, a Cube confirma HOLD. O botão **Ir até o AprilTag** usa a mesma sequência. A interface mostra os pontos de aproximação e a etapa em execução. [Operação pelo mapa e pelo QGroundControl](mid360/MAPA_WEB.md)
+- **Home no destino.** Durante a navegação por FAST-LIO, a Pi solicita à Cube que defina o Home no ponto final e confere a resposta em `HOME_POSITION`. Usa as coordenadas geográficas cadastradas ou projeta o ponto a partir do fix, do rumo e da pose atuais. Isso permite acompanhar a distância no QGroundControl e muda o destino de RTL. Sem referência geográfica, o aplicativo mostra a distância em X,Y e a navegação continua pelo mapa.
+- **Seleção de GPS.** O MAVROS compara as amostras recentes de GPS1 e GPS2 por tipo de fix, precisão horizontal, HDOP e número de satélites. Os tópicos de posição bruta e contagem de satélites acompanham o receptor escolhido, identificado em `/mavros/global_position/raw/receiver`. A posição global é a estimativa da Cube.
+- **Cadastro e retomada do mapa.** O mapa por ID guarda o ponto de recarga X,Y mesmo sem GPS e registra o motivo da ausência das coordenadas geográficas. Uma ordem X,Y avulsa preserva o cadastro da estação. O aplicativo pode retomar uma cópia recente da coleta quando confirma a mesma sessão FAST-LIO e montagem. O raio mínimo de aquisição passou de 60 cm para 50 cm.
+
+### Verificação desta versão
+
+| Ambiente | Resultado |
+| --- | --- |
+| Testes automatizados no PC | 61 aprovados antes do commit. Foram 43 na suíte do mapa web, 14 de docking AprilTag/MJPEG e 4 de integração AprilTag. O teste cinemático do mapa percorreu as três etapas a partir de quatro poses iniciais. |
+| ArduRover SITL | O simulador confirmou em `HOME_POSITION` as coordenadas enviadas para o destino. |
+| MAVROS com dois receptores simulados | Selecionou o GPS2 com fix 3D, trocou para o GPS1 com RTK, voltou ao GPS2 ao perder o GPS1 e indicou ausência de fix ao perder ambos. |
+| Raspberry e Cube físicas | Em HOLD, o GPS1 informou zero satélites e o MAVROS publicou os 23 satélites do GPS2 com fix 3D. A precisão da parada e do alinhamento após o percurso em três etapas ainda precisa ser medida no rover em movimento. |
+
+## 03/12/2026 · `7b9b8c1300` · Docking por mapa e câmera Samsung sob demanda
+
+**Base de comparação.** O commit `00432c514f`, de 13/11/2026, já continha a aquisição do MID360 físico, o FAST-LIO na Raspberry e o gerenciador de missões.
 
 **Estágio.** A aquisição de vídeo sob demanda foi implantada no PC e na Raspberry Pi 5 e testada com o Samsung. O docking por mapa concluiu a sequência de modos em simulação. No rover físico, a identificação da estação e a localização do destino foram verificadas com o veículo parado. A repetibilidade da chegada e a recarga elétrica continuam em comissionamento.
 

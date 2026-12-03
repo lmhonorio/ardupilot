@@ -14,7 +14,7 @@ services:
       - 'c 188:* rw'
     command: [python, -u, /opt/vigiar_link.py]
   mavros:
-    image: rover-companion:mavros
+    image: rover-companion:mavros-best-gps
     network_mode: host
     restart: unless-stopped
     environment:
