@@ -7,7 +7,7 @@ x-common: &common
   pid: host
   # Share DDS IPC with the physical driver when the RMW enables local transport.
   ipc: host
-  restart: 'no'
+  restart: unless-stopped
   environment:
     ROS_DOMAIN_ID: '21'
     ROS_LOCALHOST_ONLY: '1'

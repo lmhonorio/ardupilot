@@ -1,10 +1,30 @@
 # Tutoriais do Rover
 
-Documentação organizada por componente. Atualização: **13/11/2026**.
+Documentação organizada por componente. Atualização: **16/11/2026**.
 
-- [Cheat sheet em PDF — 12 páginas](CHEAT_SHEET.pdf): comandos de início, operação, diagnóstico e parada de todos os componentes atuais.
+- [Histórico de versões e validações por commit](HISTORICO_DE_VERSOES.md).
+
+- [Cheat sheet em PDF — 13 páginas](CHEAT_SHEET.pdf): comandos de início, operação, diagnóstico e parada de todos os componentes atuais.
+- [Cheat sheet completa em PDF](CHEAT_SHEET_COMPLETA.pdf) com índice por funcionalidade e ficha de endereços.
 - [Cheat sheet em Markdown](CHEAT_SHEET.md): versão editável e fácil de copiar.
 - [Mapa dos caminhos antigos e novos](MAPA_DE_MUDANCAS.json): localização dos 44 documentos reunidos aqui.
+
+- [Arquitetura atual e funções dos scripts Python](arquitetura/RELATORIO_ATUAL.md).
+- [Inventário de arquivos Python](arquitetura/INVENTARIO_PYTHON.md).
+- [Servidor MQTT neste PC](mqtt/README.md).
+
+- [Servidor RTSP neste PC](rtsp/README.md).
+
+- [Docking LiDAR + AprilTag/MJPEG na Raspberry](docking_apriltag/README.md).
+
+- [Imagem AprilTag e MAVROS/QGroundControl na Raspberry](telemetria/README.md).
+
+- [Endereços, Wi-Fi e troca de rede do rover físico](rede/REDE_DO_ROVER.md).
+
+- [Arquitetura proposta de rede, VPN e perfis real/simulação](rede/ARQUITETURA_E_TUTORIAL_VPN.md).
+
+- [Roteiro imprimível: bancada → rover real (PDF, 13 páginas)](companion/MIGRACAO_BANCADA_ROVER_REAL.pdf).
+- [Versão editável do roteiro de migração](companion/MIGRACAO_BANCADA_ROVER_REAL.md).
 
 ## Começar por aqui
 

@@ -38,7 +38,11 @@ class Adapter : public rclcpp::Node {
       double absolute_ns=get<double>(p+f.at("timestamp").offset);
       double t=absolute_ns-static_cast<double>(out.timebase);
       if(t<0 && t>=-512.0)t=0; // FLOAT64 rounding at epoch-scale nanoseconds
-      if(!std::isfinite(t) || t<0 || t>500000000.0)throw std::runtime_error("Invalid per-point time: expected absolute nanoseconds consistent with header");
+      if (!std::isfinite(t) || t < 0 || t > 500000000.0) {
+        RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000,
+          "Dropping MID360 scan: point time offset %.0f ns outside valid window", t);
+        return;  // Only complete scans reach FAST-LIO.
+      }
       livox_ros_driver2::msg::CustomPoint q;
       q.offset_time=static_cast<uint32_t>(std::llround(t));
       q.x=get<float>(p+f.at("x").offset);q.y=get<float>(p+f.at("y").offset);q.z=get<float>(p+f.at("z").offset);

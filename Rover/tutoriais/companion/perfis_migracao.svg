@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE svg
+  PUBLIC '-//W3C//DTD SVG 1.0//EN'
+  'http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd'>
+<svg width="500" height="405" preserveAspectRatio="xMinYMin meet" viewBox="0 0 500 405" xmlns="http://www.w3.org/2000/svg" version="1.0" fill-rule="evenodd" xmlns:xlink="http://www.w3.org/1999/xlink">
+	<title>...</title>
+	<desc>...</desc>
+	<clipPath id="clip">
+		<rect x="0" y="0" width="500" height="405"/>
+	</clipPath>
+	<g id="group" transform="scale(1,-1) translate(0,-405)" style="clip-path: url(#clip)">
+		<g transform="">
+			<text x="0" y="389" style="font-family: Helvetica-Bold; font-size: 12px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,778) scale(1,-1)">Bancada com companion remoto</text>
+			<rect x="0" y="330" width="138" height="42" rx="4" ry="4" style="stroke: rgb(8%,18%,27%); stroke-linecap: butt; stroke-width: 0.7; fill: rgb(91%,94%,95%); fill-rule: evenodd;"/>
+			<text x="41.28375" y="355" style="font-family: Helvetica-Bold; font-size: 9.5px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,710) scale(1,-1)">PC · Gazebo</text>
+			<text x="34.485" y="340" style="font-family: Helvetica; font-size: 9px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,680) scale(1,-1)">Sensores e física</text>
+			<polyline points="138 350, 180 350" style="stroke: rgb(8%,18%,27%); stroke-linecap: butt; stroke-width: 1; fill: None; fill-rule: evenodd;"/>
+			<polygon points="180 350, 175 353, 175 347" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(8%,18%,27%); fill-rule: evenodd;"/>
+			<text x="140.328" y="356" style="font-family: Helvetica; font-size: 8px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,712) scale(1,-1)">Simulação</text>
+			<rect x="181" y="330" width="138" height="42" rx="4" ry="4" style="stroke: rgb(8%,18%,27%); stroke-linecap: butt; stroke-width: 0.7; fill: rgb(91%,94%,95%); fill-rule: evenodd;"/>
+			<text x="229.1475" y="355" style="font-family: Helvetica-Bold; font-size: 9.5px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,710) scale(1,-1)">PC · SITL</text>
+			<text x="202.111" y="340" style="font-family: Helvetica; font-size: 9px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,680) scale(1,-1)">ArduRover + MAVProxy</text>
+			<polyline points="319 350, 361 350" style="stroke: rgb(8%,18%,27%); stroke-linecap: butt; stroke-width: 1; fill: None; fill-rule: evenodd;"/>
+			<polygon points="361 350, 356 353, 356 347" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(8%,18%,27%); fill-rule: evenodd;"/>
+			<text x="323.996" y="356" style="font-family: Helvetica; font-size: 8px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,712) scale(1,-1)">MAVLink</text>
+			<rect x="362" y="330" width="138" height="42" rx="4" ry="4" style="stroke: rgb(8%,18%,27%); stroke-linecap: butt; stroke-width: 0.7; fill: rgb(91%,94%,95%); fill-rule: evenodd;"/>
+			<text x="397.21325" y="355" style="font-family: Helvetica-Bold; font-size: 9.5px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,710) scale(1,-1)">Pi · companion</text>
+			<text x="378.476" y="340" style="font-family: Helvetica; font-size: 9px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,680) scale(1,-1)">SLAM e gestão da missão</text>
+			<text x="0" y="293" style="font-family: Helvetica-Bold; font-size: 12px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,586) scale(1,-1)">Perfil integrado por arquivo de missão</text>
+			<rect x="0" y="234" width="138" height="42" rx="4" ry="4" style="stroke: rgb(8%,18%,27%); stroke-linecap: butt; stroke-width: 0.7; fill: rgb(91%,94%,95%); fill-rule: evenodd;"/>
+			<text x="44.186" y="259" style="font-family: Helvetica-Bold; font-size: 9.5px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,518) scale(1,-1)">PC · ROS 2</text>
+			<text x="28.4865" y="244" style="font-family: Helvetica; font-size: 9px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,488) scale(1,-1)">StartMission / status</text>
+			<polyline points="138 254, 180 254" style="stroke: rgb(8%,18%,27%); stroke-linecap: butt; stroke-width: 1; fill: None; fill-rule: evenodd;"/>
+			<polygon points="180 254, 175 257, 175 251" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(8%,18%,27%); fill-rule: evenodd;"/>
+			<text x="145.664" y="260" style="font-family: Helvetica; font-size: 8px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,520) scale(1,-1)">Serviço</text>
+			<rect x="181" y="234" width="138" height="42" rx="4" ry="4" style="stroke: rgb(8%,18%,27%); stroke-linecap: butt; stroke-width: 0.7; fill: rgb(91%,94%,95%); fill-rule: evenodd;"/>
+			<text x="201.1605" y="259" style="font-family: Helvetica-Bold; font-size: 9.5px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,518) scale(1,-1)">Pi · mission_manager</text>
+			<text x="201.976" y="244" style="font-family: Helvetica; font-size: 9px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,488) scale(1,-1)">Missão, entrada e saída</text>
+			<polyline points="319 254, 361 254" style="stroke: rgb(8%,18%,27%); stroke-linecap: butt; stroke-width: 1; fill: None; fill-rule: evenodd;"/>
+			<polygon points="361 254, 356 257, 356 251" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(8%,18%,27%); fill-rule: evenodd;"/>
+			<text x="323.996" y="260" style="font-family: Helvetica; font-size: 8px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,520) scale(1,-1)">MAVLink</text>
+			<rect x="362" y="234" width="138" height="42" rx="4" ry="4" style="stroke: rgb(8%,18%,27%); stroke-linecap: butt; stroke-width: 0.7; fill: rgb(91%,94%,95%); fill-rule: evenodd;"/>
+			<text x="400.38625" y="259" style="font-family: Helvetica-Bold; font-size: 9.5px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,518) scale(1,-1)">Cube ou SITL</text>
+			<text x="395.486" y="244" style="font-family: Helvetica; font-size: 9px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,488) scale(1,-1)">Executa a missão</text>
+			<text x="0" y="197" style="font-family: Helvetica-Bold; font-size: 12px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,394) scale(1,-1)">Preparação de waypoint geográfico pelo mapa web</text>
+			<rect x="0" y="138" width="138" height="42" rx="4" ry="4" style="stroke: rgb(8%,18%,27%); stroke-linecap: butt; stroke-width: 0.7; fill: rgb(91%,94%,95%); fill-rule: evenodd;"/>
+			<text x="35.4745" y="163" style="font-family: Helvetica-Bold; font-size: 9.5px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,326) scale(1,-1)">PC · mapa web</text>
+			<text x="28.4775" y="148" style="font-family: Helvetica; font-size: 9px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,296) scale(1,-1)">Ponto X,Y escolhido</text>
+			<polyline points="138 158, 180 158" style="stroke: rgb(8%,18%,27%); stroke-linecap: butt; stroke-width: 1; fill: None; fill-rule: evenodd;"/>
+			<polygon points="180 158, 175 161, 175 155" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(8%,18%,27%); fill-rule: evenodd;"/>
+			<text x="150.776" y="164" style="font-family: Helvetica; font-size: 8px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,328) scale(1,-1)">SSH</text>
+			<rect x="181" y="138" width="138" height="42" rx="4" ry="4" style="stroke: rgb(8%,18%,27%); stroke-linecap: butt; stroke-width: 0.7; fill: rgb(91%,94%,95%); fill-rule: evenodd;"/>
+			<text x="220.702" y="163" style="font-family: Helvetica-Bold; font-size: 9.5px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,326) scale(1,-1)">Pi · MAVROS</text>
+			<text x="198.106" y="148" style="font-family: Helvetica; font-size: 9px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,296) scale(1,-1)">Missão + perfil mapa-auto</text>
+			<polyline points="319 158, 361 158" style="stroke: rgb(8%,18%,27%); stroke-linecap: butt; stroke-width: 1; fill: None; fill-rule: evenodd;"/>
+			<polygon points="361 158, 356 161, 356 155" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(8%,18%,27%); fill-rule: evenodd;"/>
+			<text x="323.996" y="164" style="font-family: Helvetica; font-size: 8px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,328) scale(1,-1)">MAVLink</text>
+			<rect x="362" y="138" width="138" height="42" rx="4" ry="4" style="stroke: rgb(8%,18%,27%); stroke-linecap: butt; stroke-width: 0.7; fill: rgb(91%,94%,95%); fill-rule: evenodd;"/>
+			<text x="401.70675" y="163" style="font-family: Helvetica-Bold; font-size: 9.5px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,326) scale(1,-1)">Cube · AUTO</text>
+			<text x="399.2435" y="148" style="font-family: Helvetica; font-size: 9px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,296) scale(1,-1)">Último waypoint</text>
+			<text x="0" y="101" style="font-family: Helvetica-Bold; font-size: 12px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,202) scale(1,-1)">Vídeo opcional para a estação de operação</text>
+			<rect x="0" y="42" width="138" height="42" rx="4" ry="4" style="stroke: rgb(8%,18%,27%); stroke-linecap: butt; stroke-width: 0.7; fill: rgb(91%,94%,95%); fill-rule: evenodd;"/>
+			<text x="47.62025" y="67" style="font-family: Helvetica-Bold; font-size: 9.5px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,134) scale(1,-1)">Samsung</text>
+			<text x="28.738499999999995" y="52" style="font-family: Helvetica; font-size: 9px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,104) scale(1,-1)">Servidor de imagem</text>
+			<polyline points="138 62, 180 62" style="stroke: rgb(8%,18%,27%); stroke-linecap: butt; stroke-width: 1; fill: None; fill-rule: evenodd;"/>
+			<polygon points="180 62, 175 65, 175 59" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(8%,18%,27%); fill-rule: evenodd;"/>
+			<text x="145.22" y="68" style="font-family: Helvetica; font-size: 8px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,136) scale(1,-1)">MJPEG</text>
+			<rect x="181" y="42" width="138" height="42" rx="4" ry="4" style="stroke: rgb(8%,18%,27%); stroke-linecap: butt; stroke-width: 0.7; fill: rgb(91%,94%,95%); fill-rule: evenodd;"/>
+			<text x="216.4745" y="67" style="font-family: Helvetica-Bold; font-size: 9.5px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,134) scale(1,-1)">PC · conversor</text>
+			<text x="206.3635" y="52" style="font-family: Helvetica; font-size: 9px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,104) scale(1,-1)">FFmpeg + MediaMTX</text>
+			<polyline points="319 62, 361 62" style="stroke: rgb(8%,18%,27%); stroke-linecap: butt; stroke-width: 1; fill: None; fill-rule: evenodd;"/>
+			<polygon points="361 62, 356 65, 356 59" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(8%,18%,27%); fill-rule: evenodd;"/>
+			<text x="329.332" y="68" style="font-family: Helvetica; font-size: 8px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,136) scale(1,-1)">RTSP</text>
+			<rect x="362" y="42" width="138" height="42" rx="4" ry="4" style="stroke: rgb(8%,18%,27%); stroke-linecap: butt; stroke-width: 0.7; fill: rgb(91%,94%,95%); fill-rule: evenodd;"/>
+			<text x="393.266" y="67" style="font-family: Helvetica-Bold; font-size: 9.5px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,134) scale(1,-1)">QGroundControl</text>
+			<text x="402.983" y="52" style="font-family: Helvetica; font-size: 9px;fill: rgb(8%,18%,27%); stroke:none;" transform="translate(0,104) scale(1,-1)">Vídeo na LAN</text>
+		</g>
+	</g>
+</svg>

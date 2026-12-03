@@ -4,11 +4,15 @@ from pathlib import Path
 import rclpy
 from rclpy.qos import QoSProfile,ReliabilityPolicy
 from sensor_msgs.msg import PointCloud2,Imu
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "../../rede"))
+from rede_rover import endpoints
 
 
 def main():
     p=argparse.ArgumentParser();p.add_argument('--stats',required=True);a=p.parse_args()
-    remote=os.environ.get('ROVER_REMOTE','rover@192.168.0.167')
+    remote=os.environ.get("ROVER_REMOTE") or endpoints()["ssh"]
     if not re.fullmatch(r'[a-zA-Z0-9_.-]+@[a-zA-Z0-9_.-]+',remote):p.error('Destino SSH invalido')
     proc=subprocess.Popen(['ssh','-T','-o','BatchMode=yes','-o','ConnectTimeout=8','-o','ServerAliveInterval=5','-o','ServerAliveCountMax=2',remote,
         'docker exec rover-mid360 /opt/rover/Rover/companion/entrypoint.sh python /mid360/fast_lio_local/enviar_teste.py'],stdout=subprocess.PIPE,bufsize=0)

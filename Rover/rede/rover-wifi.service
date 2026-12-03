@@ -1,0 +1,11 @@
+[Unit]
+Description=Prioridade e recuperação do Wi-Fi do rover
+After=systemd-networkd.service netplan-wpa-wlan0.service
+
+[Service]
+ExecStart=/usr/bin/python3 -u /usr/local/lib/rover/vigiar_wifi.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

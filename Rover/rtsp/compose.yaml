@@ -1,0 +1,17 @@
+name: rover-rtsp
+services:
+  server:
+    image: bluenviron/mediamtx:1-ffmpeg@sha256:1fa0abbefb6f181bf0da075c65a75505ee43bb9996e4a4b5fd30a4ab7dea01e6
+    container_name: rover-rtsp
+    restart: unless-stopped
+    ports:
+      - '9001:9001'
+    env_file: samsung.env
+    volumes:
+      - ./mediamtx.yml:/mediamtx.yml:ro
+      - ./converter.sh:/converter.sh:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'

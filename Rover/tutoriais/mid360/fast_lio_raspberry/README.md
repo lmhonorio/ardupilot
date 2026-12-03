@@ -25,9 +25,9 @@ localizados pelo FAST-LIO. Não há outro estimador de posição no PC.
 
 ## Pré-requisitos desta instalação
 
-- Raspberry `rover@192.168.0.167`, acesso SSH por chave, Docker e imagem
+- Raspberry `rover@Rover-1.local`, acesso SSH por chave, Docker e imagem
   `rover-companion:jazzy` já instalados.
-- MID360 serial `47MCNAH0037261`, IP `192.168.1.161`, alimentado externamente
+- MID360 do rover no IP `192.168.1.121`, alimentado externamente
   e conectado à mesma rede Ethernet da Raspberry.
 - A Raspberry usa também `192.168.1.50/24` na `eth0` para alcançar o sensor.
   `iniciar.sh` prepara esse endereço secundário sem mudar a rota padrão.
@@ -38,12 +38,45 @@ localizados pelo FAST-LIO. Não há outro estimador de posição no PC.
 É reutilizada a imagem Docker já existente, mas os serviços de controle daquela
 imagem **não são iniciados**. O teste usa comandos e containers próprios.
 
+## Ao ligar a Raspberry
+
+O serviço de usuário `rover-fast-lio.service` inicia no boot da Raspberry, mesmo sem login ou PC conectado. Ele lê o endereço do MID360 de `~/mid360/mid360.json`, verifica a comunicação pela `eth0`, sobe o driver, o adaptador e o FAST-LIO e aguarda a primeira odometria. Se a partida falhar, o systemd tenta novamente após 10 segundos. Mantenha o MID360 parado durante a inicialização da IMU. Cada reinício do estimador cria uma nova origem.
+
+Para instalar essa partida automática em outra Raspberry já preparada, execute **no PC**:
+
+```bash
+cd ~/ardupilot/Rover
+./mid360/fast_lio_raspberry/instalar_boot.sh
+```
+
+Para visualizar o resultado, abra um terminal **no PC** e execute:
+
+```bash
+cd ~/ardupilot/Rover
+export ROVER_REMOTE=rover@Rover-1.local
+./mid360/fast_lio_raspberry/visualizar.sh
+```
+
+Para conferir o estado dos serviços pelo desktop:
+
+```bash
+ssh rover@Rover-1.local 'systemctl --user status rover-fast-lio.service --no-pager'
+ssh rover@Rover-1.local 'journalctl --user -u rover-fast-lio.service -b -n 20 --no-pager'
+```
+
+O estado esperado é `active (exited)`: o serviço concluiu a partida e os três processos continuam no Docker. Após uma parada manual com `parar.sh`, eles voltam no próximo boot. Para voltar a iniciá-los na sessão atual, execute no PC:
+
+```bash
+ssh rover@Rover-1.local 'systemctl --user restart rover-fast-lio.service'
+```
+
 ## Iniciar tudo
 
 Mantenha o sensor parado durante a inicialização. No PC:
 
 ```bash
 cd ~/ardupilot/Rover
+export ROVER_REMOTE=rover@Rover-1.local
 ./mid360/fast_lio_raspberry/iniciar.sh
 ```
 

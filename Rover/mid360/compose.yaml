@@ -6,7 +6,7 @@ services:
     network_mode: host
     ipc: host
     pid: host
-    restart: 'no'
+    restart: unless-stopped
     environment:
       ROS_DOMAIN_ID: '21'
       FASTDDS_BUILTIN_TRANSPORTS: UDPv4

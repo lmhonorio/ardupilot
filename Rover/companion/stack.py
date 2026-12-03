@@ -80,7 +80,8 @@ def commands(config, run):
     manager=[py,'python/mission_manager/manager.py','--namespace',ns,'--estacoes',config['stations'],
         '--vehicle','real' if real else 'sitl','--no-simulate-charge' if real else '--simulate-charge',
         '--output-dir',str(run/'manager'),'--recovery','/data/'+profile+'/recovery.json','--geometry-process']
-    if config.get('no_qr',True):manager+=['--no-qr']
+    if config.get('docking_vision_config'):manager+=['--vision-config',config['docking_vision_config']]
+    elif config.get('no_qr',True):manager+=['--no-qr']
     if not real:manager+=['--raw-cloud',local_cloud]
     if real:manager+=['--envelope',config['envelope_file']]
     cmd.append(('manager',manager))

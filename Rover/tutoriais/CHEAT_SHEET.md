@@ -2,7 +2,7 @@
 
 ROS 2 Jazzy • Gazebo Harmonic • Raspberry Pi 5 • MID360 físico
 
-Revisão: 13/11/2026. Execute no PC em `~/ardupilot/Rover`, salvo indicação
+Revisão: 03/12/2026. Execute no PC em `~/ardupilot/Rover`, salvo indicação
 “na Raspberry” ou “no MAVProxy”. Cada serviço contínuo ocupa um terminal.
 Este guia reúne os comandos dos componentes atuais; opções completas e
 resultados dos ensaios ficam nos tutoriais de cada componente.
@@ -16,7 +16,7 @@ resultados dos ensaios ficam nos tutoriais de cada componente.
 - MID360 físico independente: aquisição na página 7; FAST-LIO na página 8.
 - Sintonia, Lua e MAVProxy: página 9.
 - Instalação: página 10. Perfil do rover real: página 11.
-- Diagnóstico e encerramento: página 12.
+- Diagnóstico e encerramento: página 12. Endereços do rover e acessos rápidos: página 13.
 
 ## Ambiente de simulação local — em cada terminal
 
@@ -36,7 +36,8 @@ source ros2/setup.bash
 - Domínio 21: aquisição MID360 independente na Pi.
 - Domínio 22: teste independente FAST-LIO processado no PC.
 - Domínio 23: visualizar no PC o FAST-LIO independente da Pi.
-- SSH atual: `rover@192.168.0.167`. MID360 físico: `192.168.1.161`.
+- Celular Samsung (MJPEG): [http://192.168.1.161:8080/stream.mjpg](http://192.168.1.161:8080/stream.mjpg).
+- SSH da Pi: `rover@Rover-1.local`. MID360 na Ethernet: `192.168.1.121`.
 - MAVProxy: QGC 14550; docking/manager 14551; MAVROS 14555;
   FAST-LIO/Lua 14556; obstáculos 14557; companion remoto 14600.
 
@@ -120,7 +121,7 @@ Encerre as cópias locais de FAST-LIO, mapa e gerenciador antes deste fluxo.
 ```bash
 cd ~/ardupilot/Rover
 export ROS_DOMAIN_ID=0
-export ROVER_REMOTE=rover@192.168.0.167
+export ROVER_REMOTE=rover@Rover-1.local
 source companion/pc_env.bash
 ```
 
@@ -139,7 +140,7 @@ O fator 0,5 reduz a carga de rede; não muda a velocidade configurada em m/s.
 ## Terminal 2 — SITL com saída MAVLink remota
 
 ```bash
-ROVER_COMPANION_HOST=192.168.0.167 \
+ROVER_COMPANION_HOST=Rover-1.local \
   ./sim_1_gzrover.sh --foreground \
   --add-param-file nrover_sem_desvio.param --no-rebuild
 ```
@@ -401,8 +402,7 @@ Guias: [SLAM 3D](slam/SLAM_DOCKING_3D.md), [GLIM](slam/glim/GLIM_MID360.md).
 <!-- pagebreak -->
 # 7 · MID360 físico — aquisição independente
 
-Sensor `47MCNAH0037261`: IP `192.168.1.161`. Raspberry:
-`rover@192.168.0.167`, com endereço secundário `192.168.1.50/24` na Ethernet.
+MID360 do rover: `192.168.1.121`, no cabo direto à Raspberry. No perfil Rover_docker_1, a Pi usa `192.168.1.50/32` na eth0 e uma rota exclusiva para o sensor.
 O sensor precisa de alimentação externa. Este fluxo não comanda o rover.
 
 ## Iniciar e testar — comandos no PC
@@ -452,13 +452,13 @@ Se FAST-LIO da página 8 estiver ativo, pare-o antes de desligar o driver.
 ## Diagnóstico de rede — leitura na Raspberry
 
 ```bash
-ssh rover@192.168.0.167 'ip -4 addr show dev eth0'
-ssh rover@192.168.0.167 \
-  'ping -I 192.168.1.50 -c 3 -W 2 192.168.1.161'
+ssh rover@Rover-1.local 'ip -4 addr show dev eth0'
+ssh rover@Rover-1.local \
+  'ping -I 192.168.1.50 -c 3 -W 2 192.168.1.121'
 ```
 
 `network-down` remove somente o endereço secundário registrado pelo teste;
-não altera a rota padrão. Os serviços físicos não têm reinício automático.
+não altera a rota padrão. No rover instalado, o serviço de usuário `rover-fast-lio` inicia driver, adaptador e FAST-LIO no boot.
 Guia: [MID360 físico](mid360/README.md).
 
 <!-- pagebreak -->
@@ -619,8 +619,8 @@ sudo bash companion/configure_dds_buffers.sh
 
 ```bash
 scp companion/install_docker.sh companion/configure_dds_buffers.sh \
-  rover@192.168.0.167:
-ssh rover@192.168.0.167
+  rover@Rover-1.local:
+ssh rover@Rover-1.local
 ```
 
 Na Raspberry com Ubuntu 24.04 ARM64 e instalação nova de Docker:
@@ -638,16 +638,16 @@ armazenamento de uma instalação existente. Reabra SSH para atualizar o grupo.
 
 ```bash
 cd ~/ardupilot/Rover
-export ROVER_REMOTE=rover@192.168.0.167
+export ROVER_REMOTE=rover@Rover-1.local
 ./companion/deploy.sh 2>&1 | tee /tmp/rover-pi5-build.log
 ```
 
 O deploy preserva configurações existentes e não inicia missão. Para verificar:
 
 ```bash
-ssh rover@192.168.0.167 \
+ssh rover@Rover-1.local \
   'docker run --rm rover-companion:jazzy python companion/tests/image_smoke.py'
-ssh rover@192.168.0.167 'df -h /; free -h; docker compose version'
+ssh rover@Rover-1.local 'df -h /; free -h; docker compose version'
 ```
 
 ## Preparar o teste físico independente
@@ -692,7 +692,7 @@ Compose para este perfil. `companion/control.sh up` seleciona simulação.
 
 ```bash
 cd ~/ardupilot/Rover
-export ROVER_REMOTE=rover@192.168.0.167
+export ROVER_REMOTE=rover@Rover-1.local
 export ROS_DOMAIN_ID=20
 source companion/pc_env.bash
 ./companion/control.sh status
@@ -750,11 +750,11 @@ Se houver `FALHA`, leia `last_error`, corrija a causa e solicite `reconcile`.
 
 ## HEARTBEAT ausente na Raspberry
 
-Inicie SITL com `ROVER_COMPANION_HOST=192.168.0.167`. Para acrescentar a
+Inicie SITL com `ROVER_COMPANION_HOST=Rover-1.local`. Para acrescentar a
 saída a um MAVProxy já aberto, sem outra ponte ativa, digite nele:
 
 ```text
-output add udp:192.168.0.167:14600
+output add udp:Rover-1.local:14600
 set mavfwd true
 ```
 
@@ -797,10 +797,62 @@ encerra só o acompanhamento, não os serviços na Pi.
 Esse comando encerra apenas o teste físico independente. Para conferir:
 
 ```bash
-ssh rover@192.168.0.167 \
+ssh rover@Rover-1.local \
   'docker ps --filter name=rover-mid360 --format "{{.Names}}: {{.Status}}"'
 ```
 
 Ajuda dos lançadores: `./ros2/service.sh help`,
 `./iniciar_simulacao_completa.sh --help`, `./mission_tune.sh --help`.
 Índice de todos os tutoriais e relatórios: [README.md](README.md).
+
+<!-- pagebreak -->
+# 13 · Rede do rover e acessos rápidos
+
+## Vídeo do Samsung
+
+- Na rede Wi-Fi Rover_docker_1, abra o MJPEG direto no navegador: [http://192.168.1.161:8080/stream.mjpg](http://192.168.1.161:8080/stream.mjpg). Deixe o servidor HTTP do aplicativo disponível. O RTSP e os leitores AprilTag ligam e liberam a transmissão automaticamente. Para abrir diretamente no navegador, use os comandos abaixo em um terminal do PC. Feche a aba antes de desligar e confira se há zero clientes.
+- No QGroundControl, com o conversor RTSP em execução no PC, use `rtsp://127.0.0.1:9001/samsung`. Em outro computador da mesma rede, use `rtsp://192.168.1.186:9001/samsung`.
+
+```bash
+cd ~/ardupilot/Rover
+CAM=$(python3 rede/rede_rover.py camera)
+API=${CAM%/*}/mjpeg
+curl -fsS -X POST "$API/on"
+curl -fsS "$API/status"
+# Após fechar a aba, com clients igual a 0:
+curl -fsS -X POST "$API/off"
+```
+
+## Endereços, portas e funções
+
+- Roteador: `192.168.1.1`. PC de operação: `192.168.1.186`. Raspberry por SSH: `ssh rover@Rover-1.local`. Último IP Wi-Fi registrado no perfil da Pi: `192.168.1.93` (DHCP).
+- MID360: `192.168.1.121` no cabo da Pi. Ethernet da Raspberry: `192.168.1.50/32`, com rota exclusiva para o LiDAR. O celular chega à Pi pelo Wi-Fi.
+- QGroundControl / MAVLink: escuta UDP local `14550`. Para conexão manual, use como destino o IP Wi-Fi atual da Pi, porta UDP `14558`.
+- Mapa web: [http://127.0.0.1:8765](http://127.0.0.1:8765) no navegador do PC que executa o aplicativo.
+- MQTT: broker no PC em `192.168.1.186:1883` (TCP). Para observar os tópicos da rede, com o cliente Mosquitto instalado, execute no PC: `mosquitto_sub -h 192.168.1.186 -p 1883 -t '#' -v`.
+
+## Consultar após mudar de rede
+
+No PC, em um terminal com o projeto instalado, consulte o perfil e o endereço atribuído à Pi. A última linha exige SSH por chave e conexão à mesma LAN.
+
+```bash
+cd ~/ardupilot/Rover
+python3 rede/rede_rover.py camera
+python3 rede/rede_rover.py lidar
+python3 rede/rede_rover.py ssh
+ssh "$(python3 rede/rede_rover.py ssh)" 'ip -br -4 addr show wlan0'
+```
+
+## Abrir a visualização no PC
+
+Em `~/ardupilot/Rover`, com o MID360 e o FAST-LIO ativos na Pi, escolha uma visualização. Cada comando ocupa um terminal.
+
+```bash
+./mid360/mapa_web/iniciar.sh
+```
+
+```bash
+./mid360/fast_lio_raspberry/visualizar.sh
+```
+
+O perfil privado fica em `Rover/rede/perfil.local.json`. Consulte [Rede do rover](rede/REDE_DO_ROVER.md) para trocar endereços e [Mapa web](mid360/MAPA_WEB.md) para cadastrar a estação e acompanhar o docking.

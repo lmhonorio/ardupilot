@@ -1,0 +1,18 @@
+# Physical profile: commission hardware and camera before enabling.
+profile: real
+hardware_configured: false
+namespace: /rover_argo_N1/Instance1
+mavproxy_master: /dev/ttyACM0
+mavproxy_baud: 115200
+stations: /config/estacoes_recarga.txt
+no_qr: false
+obstacles: false
+map_voxel: 0.06
+map_max_points: 100000
+fastlio_point_filter: 2
+livox_topic: /livox/lidar
+imu_topic: /livox/imu
+calibration_file: /config/hardware.yaml
+livox_params: /config/livox.yaml
+envelope_file: /config/envelope.json
+docking_vision_config: /config/docking_apriltag.yaml

@@ -1,0 +1,53 @@
+# Template: replace measured values before enabling physical control.
+version: 1
+validated: false
+family: tag36h11
+camera:
+  manage_stream: true
+  url: "http://192.168.1.161:8080/stream.mjpg"
+  fixed_mount: true
+  # Centro óptico em relação ao MID360, eixos frente/esquerda/cima.
+  # Mesmo X,Y; altura nominal no meio da faixa informada de 0,15 a 0,20 m.
+  position_from_lidar_m: [0.0, 0.0, 0.175]
+  width: 1088
+  height: 1088
+  # EXAMPLE INTRINSICS ONLY, not a calibration of this phone.
+  K: [[900.0, 0.0, 544.0], [0.0, 900.0, 544.0], [0.0, 0.0, 1.0]]
+  D: [0.0, 0.0, 0.0, 0.0, 0.0]
+  # Optical camera (x right, y down, z forward) -> rover base (x forward,y left,z up).
+  # Example frontal camera 0.30 m above the base; MEASURE before use.
+  T_base_camera: [[0, 0, 1, 0], [-1, 0, 0, 0], [0, -1, 0, 0.30], [0, 0, 0, 1]]
+  max_frame_age_s: 0.5
+  read_timeout_s: 2.0
+  reconnect_s: 1.0
+  # Measured upper bound of capture/encode/network delay. Arrival != capture.
+  latency_bound_s: null
+  # PC relay, including encoding and decoding latency.
+  rtsp_latency_bound_s: null
+stations:
+  # Existing simulated station coordinates, NOT a surveyed physical location.
+  - name: container_gravel_plane
+    approach_gps_4m: [-3.123167965999, -41.764490501318]
+    approach_gps_2m: [-3.123167966000, -41.764472508288]
+    dimensions_m: [1.0, 0.50, 1.0]  # largura livre informada; conferir comprimento e altura
+    tags:
+      # Assigned to first station: black square side excludes white paper margin.
+      - id: 0
+        size_m: 0.16
+        # Tag center (0.5,0,0.5) in station FLU, origin at desired rover base pose.
+        # Tag axes: x printed-right, y printed-up, z out of printed face.
+        T_station_tag: [[0, 0, -1, 0.5], [-1, 0, 0, 0], [0, 1, 0, 0.5], [0, 0, 0, 1]]
+
+# Visualizacao apenas; nao reduz a imagem usada pelo controle.
+debug_image:
+  topic: /docking/debug/image/compressed
+  width: 640
+  hz: 5
+  jpeg_quality: 75
+
+# Medidas físicas, no mesmo referencial FLU de T_base_camera.
+docking:
+  protection_radius_m: 0.60
+  lidar_in_base_m: null
+  floor_z_m: null       # Z do piso no mapa FAST-LIO corrigido pela montagem invertida
+  protected_height_m: null

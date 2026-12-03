@@ -2,6 +2,10 @@
 
 # MID360 físico — conexão e teste pela Raspberry
 
+Para a ligação direta atual, sem roteador entre sensor e Raspberry, use
+[Ethernet persistente com IP do LiDAR por parâmetro](ETH0_PERSISTENTE.md).
+As instruções de endereço secundário temporário abaixo descrevem a instalação anterior.
+
 Escopo atual: **aquisição, teste FAST-LIO e visualização independentes**. Nenhum arquivo de
 simulação é modificado por esta rotina. Os containers desta pasta usam as
 bibliotecas da imagem já instalada, mas não iniciam sua pilha de gerenciamento.
@@ -207,3 +211,18 @@ Para encerrar somente este teste físico nas duas máquinas:
 
 Não execute simultaneamente os testes `fast_lio_local` e
 `fast_lio_raspberry`; escolha onde deseja processar o sensor.
+
+## Troca do sensor no rover — 19/11/2026
+
+O MID360 instalado no rover foi identificado em **192.168.1.121**, MAC
+`48:1c:b9:a9:44:9b`, por resposta ARP e tráfego Livox de pontos/IMU.
+A Raspberry permanece com eth0 **192.168.1.50/24** e SSH
+`rover@192.168.0.155`.
+
+O endereço foi atualizado em `Rover/mid360/mid360.json` e na cópia usada
+pelo driver em `~/mid360/mid360.json` na Pi. As verificações de conectividade
+dos inicializadores FAST-LIO local/Pi no PC também foram atualizadas.
+O endereço anterior **192.168.1.161** pertence ao sensor usado na bancada;
+relatórios históricos e o PDF de migração podem mencionar aquele teste.
+A troca de sensor/montagem exige conferir novamente extrínsecos antes de
+usar a localização para controle; trocar o IP não calibra o novo conjunto.

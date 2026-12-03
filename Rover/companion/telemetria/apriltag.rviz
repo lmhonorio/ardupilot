@@ -1,0 +1,31 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Enabled: true
+  Global Options:
+    Fixed Frame: docking_camera_optical
+    Frame Rate: 10
+  Displays:
+    - Class: rviz_default_plugins/Image
+      Name: AprilTag marcado
+      Enabled: true
+      Topic:
+        Value: /docking/debug/image/compressed
+        Reliability Policy: Best Effort
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Depth: 1
+      Queue Size: 1
+      Normalize Range: true
+      Min Value: 0
+      Max Value: 1
+      Median window: 5
+  Tools: []
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+Window Geometry:
+  Width: 1100
+  Height: 800

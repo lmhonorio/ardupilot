@@ -1,0 +1,14 @@
+[Unit]
+Description=MID360 e FAST-LIO do rover
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash %h/mid360/fast_lio_raspberry/boot.sh
+RemainAfterExit=yes
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=60
+
+[Install]
+WantedBy=default.target

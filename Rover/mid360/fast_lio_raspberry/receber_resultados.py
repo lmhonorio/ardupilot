@@ -16,27 +16,41 @@ from mapa_pc import MapView
 from geometry_msgs.msg import TransformStamped
 from rclpy.serialization import deserialize_message
 from tf2_ros import TransformBroadcaster
+import sys
+from pathlib import Path as FilePath
+
+sys.path.insert(0, str(FilePath(__file__).resolve().parent / "../../rede"))
+from rede_rover import endpoints
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--remote', default=os.environ.get('ROVER_REMOTE', 'rover@192.168.0.167'))
+    p.add_argument('--remote', default=os.environ.get("ROVER_REMOTE") or endpoints()["ssh"])
+    p.add_argument('--sem-mapa-pc', action='store_true', help='Somente repassar resultados registrados')
     a = p.parse_args()
     if not re.fullmatch(r'[a-zA-Z0-9_.-]+@[a-zA-Z0-9_.-]+', a.remote): p.error('Destino SSH invalido')
     cmd = ['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-o', 'ServerAliveInterval=5',
            '-o', 'ServerAliveCountMax=2', a.remote,
-           'docker exec rover-mid360-fastlio /opt/rover/Rover/companion/entrypoint.sh python /test/enviar_resultados.py']
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, bufsize=0)
+           'docker exec -i rover-mid360-fastlio /opt/rover/Rover/companion/entrypoint.sh python /test/enviar_resultados.py --acompanhar-cliente']
+    if a.sem_mapa_pc:
+        cmd[-1] += ' --mapa-web'
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
     rclpy.init(); node = rclpy.create_node('lio_pi_visual_receiver')
     pubs = {1: node.create_publisher(PointCloud2, '/lio_pi/cloud_registered', qos_profile_sensor_data),
             2: node.create_publisher(Odometry, '/lio_pi/odometry', qos_profile_sensor_data),
             3: node.create_publisher(Path, '/lio_pi/path', 5)}
-    map_view = MapView(node)
+    map_view = None if a.sem_mapa_pc else MapView(node)
     transforms = TransformBroadcaster(node)
+    next_heartbeat = 0.
     def read(size):
+        nonlocal next_heartbeat
         result = bytearray(); deadline = time.monotonic()+35
         while len(result)<size:
-            if time.monotonic()>deadline: raise TimeoutError('Sem dados recentes do sensor via SSH')
+            now = time.monotonic()
+            if now>deadline: raise TimeoutError('Sem dados recentes do sensor via SSH')
+            if now >= next_heartbeat:
+                proc.stdin.write(b'.')
+                next_heartbeat = now + 2
             if not select.select([proc.stdout], [], [], .5)[0]: continue
             data = os.read(proc.stdout.fileno(), size-len(result))
             if not data: raise EOFError('Ponte SSH encerrou')
@@ -51,7 +65,7 @@ def main():
             decoder = zlib.decompressobj(); raw = decoder.decompress(read(size), 16*1024*1024)
             if not decoder.eof or decoder.unconsumed_tail or decoder.unused_data: raise ValueError('Mensagem excede limite ou incompleta')
             pubs[channel].publish(raw)
-            if channel == 1: map_view.add(raw)
+            if channel == 1 and map_view is not None: map_view.add(raw)
             if channel == 2:
                 odom = deserialize_message(raw, Odometry)
                 tf = TransformStamped()
@@ -64,6 +78,7 @@ def main():
                 transforms.sendTransform(tf)
     except KeyboardInterrupt: pass
     finally:
+        proc.stdin.close()
         proc.terminate()
         try: proc.wait(timeout=5)
         except subprocess.TimeoutExpired: proc.kill(); proc.wait()

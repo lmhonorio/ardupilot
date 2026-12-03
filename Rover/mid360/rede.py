@@ -14,9 +14,12 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('action', choices=['up', 'down'])
     p.add_argument('--interface', default='eth0')
-    p.add_argument('--address', default='192.168.1.50/24')
+    p.add_argument('--address', help='Padrão: IP do driver em mid360.json com prefixo /24')
     p.add_argument('--state', default='/mid360/run/network.json')
     a = p.parse_args()
+    config = json.loads(Path(__file__).with_name('mid360.json').read_text())
+    if a.address is None:
+        a.address = config['MID360']['host_net_info']['point_data_ip'] + '/24'
     interface = ipaddress.ip_interface(a.address)
     if interface.version != 4 or not interface.ip.is_private or interface.network.prefixlen != 24:
         p.error('Use endereco IPv4 privado /24')
@@ -36,6 +39,19 @@ def main():
     if present:
         print('Endereco ja presente:', a.address)
         return
+    if any(x['local'] == str(interface.ip) for x in existing):
+        sensor = str(ipaddress.IPv4Address(config['lidar_configs'][0]['ip']))
+        route = json.loads(subprocess.check_output(['ip', '-j', 'route', 'get', sensor]))[0]
+        if route.get('dev') != a.interface or route.get('prefsrc') != str(interface.ip):
+            raise SystemExit('Confira a rota dedicada ao sensor no Netplan.')
+        print('Endereço persistente e rota do MID360 confirmados:', sensor, a.interface)
+        return
+    others = json.loads(subprocess.check_output(['ip', '-j', '-4', 'addr']))
+    for device in others:
+        if device['ifname'] != a.interface and any(interface.network.overlaps(
+                ipaddress.ip_interface(f"{addr['local']}/{addr['prefixlen']}").network)
+                for addr in device['addr_info']):
+            raise SystemExit('Faixa sobreposta: configure a Ethernet com /32 e rota exclusiva ao MID360.')
     if not existing:
         raise SystemExit('Interface sem IPv4 original; conferir cabeamento/configuracao primeiro.')
     if state.exists() and json.loads(state.read_text()) != record:

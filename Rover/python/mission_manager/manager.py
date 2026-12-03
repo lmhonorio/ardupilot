@@ -50,7 +50,11 @@ class ManagedLink(Link):
 
 class Manager:
     def __init__(self, args):
-        self.args=args;self.stations=load_stations(args.estacoes)
+        self.args=args
+        if getattr(args,'vision_config',None):
+            from docking_apriltag.config import load as load_visual
+            self.stations=load_visual(args.vision_config,control=True)['registry']
+        else:self.stations=load_stations(args.estacoes)
         # Restrict the docking destination, not the physical occupancy check:
         # a rover parked in another registered station still needs a safe exit.
         self.station=select_station(self.stations,args.station) if args.station else self.stations[0]
@@ -62,6 +66,7 @@ class Manager:
         self.event_guard=threading.Lock();self.last_snapshot=0.
         sources=list(Path(__file__).parent.glob('*.py'))
         rover=Path(__file__).resolve().parents[2]
+        if getattr(args,'vision_config',None):sources.append(Path(args.vision_config))
         sources += [rover/'estacoes_recarga.txt',rover/'python/docking/visual_alignment.py',
                     rover/'python/docking_lidar/sensores.py',rover/'python/docking_lidar/geometria.py',
                     rover/'python/missions/mavproxy_link.py',rover/'ros2/launch/simulation.launch.py',
@@ -224,7 +229,8 @@ class Manager:
                     self.link.wait('SIMSTATE',timeout=10)
                 self.perception=Perception(self.link,self.args.namespace,self.args.cloud,self.args.odom,self.args.no_qr,
                                            raw_cloud=getattr(self.args,'raw_cloud',None),
-                                           geometry_process=getattr(self.args,'geometry_process',False))
+                                           geometry_process=getattr(self.args,'geometry_process',False),
+                                           vision_config=getattr(self.args,'vision_config',None))
             hb=self.link.latest['HEARTBEAT']
             if hb.custom_mode not in (4,15) and hb.base_mode&128:
                 raise RuntimeError('Para reconciliar, pare o rover em HOLD')
@@ -396,7 +402,8 @@ class Manager:
             self.link.param('DOCK_LOCK')
             self.perception=Perception(self.link,self.args.namespace,self.args.cloud,self.args.odom,self.args.no_qr,
                                        raw_cloud=getattr(self.args,'raw_cloud',None),
-                                       geometry_process=getattr(self.args,'geometry_process',False))
+                                       geometry_process=getattr(self.args,'geometry_process',False),
+                                           vision_config=getattr(self.args,'vision_config',None))
             end=time.monotonic()+15
             while (not self.fresh() or self.clock_sync.offset is None) and time.monotonic()<end:self.link.recv(.1)
             if not self.fresh():raise RuntimeError('Telemetria inicial incompleta')
@@ -470,6 +477,7 @@ def main():
     p.add_argument('--namespace',default='/rover_argo_N1/Instance1')
     p.add_argument('--cloud',default='/rover_slam_3d/local_cloud');p.add_argument('--odom',default='/fast_lio/odometry')
     p.add_argument('--raw-cloud',help='Nuvem atual no referencial da IMU; padrao namespace/livox/lidar')
+    p.add_argument('--vision-config',help='YAML AprilTag/MJPEG e cadastro de estacoes; substitui QR e --estacoes')
     p.add_argument('--geometry-process',action='store_true',help='Ajuste LiDAR em processo CPU separado; sem controle MAVLink')
     charge=p.add_mutually_exclusive_group()
     charge.add_argument('--simulate-charge',dest='simulate_charge',action='store_true',help='Padrao: recarga operacional SITL de 15 s')
@@ -484,6 +492,7 @@ def main():
     p.add_argument('--envelope');p.add_argument('--output-dir')
     p.add_argument('--recovery',default=str(Path(__file__).resolve().parents[2]/'ros2/run/mission_manager_recovery.json'))
     a=p.parse_args()
+    if a.vision_config and a.no_qr:p.error('--vision-config e --no-qr sao mutuamente exclusivos')
     if a.vehicle=='real' and a.simulate_charge:
         p.error('Veiculo real exige --no-simulate-charge; recarga fisica depende do hardware')
     if not a.mavproxy.startswith('udpin:127.0.0.1:') or not 1<=a.sysid<=255 or not 0<a.speed<=.25 or not all(math.isfinite(v) and 0<v<=600 for v in (a.mode_timeout,a.docking_timeout,a.phase_timeout,a.exit_timeout,a.pose_timeout,a.sensor_recovery)):

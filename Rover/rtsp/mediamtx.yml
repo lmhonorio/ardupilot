@@ -1,0 +1,30 @@
+logLevel: info
+rtsp: true
+rtspAddress: :9001
+rtspTransports: [tcp]
+rtmp: false
+hls: false
+webrtc: false
+srt: false
+moq: false
+api: false
+metrics: false
+pprof: false
+playback: false
+authMethod: internal
+authInternalUsers:
+  - user: any
+    permissions:
+      - action: publish
+        path: ''
+      - action: read
+        path: ''
+paths:
+  samsung:
+    source: publisher
+    runOnDemand: /bin/sh /converter.sh
+    runOnDemandRestart: true
+    runOnDemandStartTimeout: 20s
+    runOnDemandCloseAfter: 2s
+  all_others:
+    source: publisher

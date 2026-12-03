@@ -1,0 +1,787 @@
+"""Mapa local do MID360 a partir das varreduras registradas pelo FAST-LIO."""
+import argparse
+from collections import deque
+from contextlib import contextmanager
+import json
+import math
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+import webbrowser
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+import numpy as np
+import yaml
+from controle_web import Navigation
+from navegacao import observed_floor
+from ordem_xy import map_id
+
+HERE = Path(__file__).resolve().parent
+DISPLAY_LIMIT = 45000
+POINT_LIMIT = 1000000
+WEB_MAP_DEPTH_BELOW_LIDAR_M = 0.20
+WEB_MAP_MIN_RANGE_XY_M = 0.60
+HEADER = ('ply\nformat binary_little_endian 1.0\nelement vertex {}\n'
+          'property float x\nproperty float y\nproperty float z\nend_header\n')
+
+
+class Map:
+    def __init__(self, yaw_offset=0., inverted=True, lidar_origin=(0., 0., 0.), radius=.60,
+                 *, max_depth_below_lidar=None, min_range_xy=0., keep_tag_scans=False, stable_seconds=0.):
+        self.cells = {}
+        self.stable_seconds = stable_seconds
+        self.pending = {}
+        self.last_prune = 0.
+        self.lock = threading.RLock()
+        self.condition = threading.Condition(self.lock)
+        self.search_radius = radius
+        self.max_depth_below_lidar = max_depth_below_lidar
+        self.min_range_xy = min_range_xy
+        self.exclusion = 0.
+        self.near_ranges = {}
+        self.hidden = set()
+        self.capture_frames = None
+        self.capture_moved = False
+        self.collection = uuid.uuid4().hex
+        self.updated = None
+        self.full = False
+        self.yaw_offset = yaw_offset
+        self.axis_sign = -1 if inverted else 1
+        self.lidar_origin = np.asarray(lidar_origin, dtype=float)
+        if self.lidar_origin.shape != (3,) or not np.isfinite(self.lidar_origin).all():
+            raise ValueError('Translação LiDAR → IMU inválida no perfil FAST-LIO.')
+        self.pose = None
+        self.trail = []
+        self.dock_walls = {}
+        self.tag_overlay = None
+        self.tag_scans = deque(maxlen=64 if keep_tag_scans else 0)
+        self.pose_samples = deque(maxlen=64)
+        self.pose_time = self.pose_stamp = self.cloud_stamp = 0.
+
+    def reset(self, expected, *, new_origin=False):
+        with self.lock:
+            if self.collection != expected:
+                raise ValueError('A coleta já mudou. Atualize o mapa antes de iniciar outro.')
+            self.collection = uuid.uuid4().hex
+            self.cells.clear()
+            self.pending.clear()
+            self.last_prune = 0.
+            self.near_ranges.clear()
+            self.hidden.clear()
+            self.trail.clear()
+            self.dock_walls.clear()
+            self.tag_scans.clear()
+            self.tag_overlay = None
+            self.pose_samples.clear()
+            self.pose = self.updated = None
+            self.full = False
+            if new_origin:
+                # The replacement estimator may start on an earlier sensor clock.
+                self.pose_time = self.pose_stamp = self.cloud_stamp = 0.
+
+    def lidar_pose(self, msg):
+        if msg.header.frame_id != 'camera_init':
+            return
+        p, q = msg.pose.pose.position, msg.pose.pose.orientation
+        if not all(math.isfinite(v) for v in (p.x,p.y,p.z,q.x,q.y,q.z,q.w)):
+            return
+        if abs(math.hypot(q.x,q.y,q.z,q.w)-1)>.02:
+            return
+        yaw = math.atan2(2*(q.w*q.z+q.x*q.y), 1-2*(q.y*q.y+q.z*q.z))
+        # FAST-LIO publishes the IMU origin. Rotate the calibrated lever arm
+        # into camera_init before expressing the LiDAR center in the web map.
+        vector = np.array([q.x, q.y, q.z])
+        cross = 2 * np.cross(vector, self.lidar_origin)
+        center = [p.x, p.y, p.z] + (self.lidar_origin + q.w*cross + np.cross(vector, cross))
+        return [center[0], self.axis_sign*center[1], self.axis_sign*center[2],
+                self.axis_sign*yaw + self.yaw_offset]
+
+    def pose_at(self, stamp):
+        # Called with live.lock held; compare the Pi timestamps from both sensors.
+        nearest = min(self.pose_samples, key=lambda sample: abs(sample[0] - stamp), default=None)
+        return nearest[1] if nearest and abs(nearest[0] - stamp) <= .20 else None
+
+    def odometry(self, msg):
+        with self.lock:
+            collection = self.collection
+        pose = self.lidar_pose(msg)
+        if pose is None:
+            return
+        stamp = msg.header.stamp.sec + msg.header.stamp.nanosec*1e-9
+        with self.lock:
+            if collection != self.collection or stamp <= self.pose_stamp:
+                return
+            self.pose_samples.append((stamp, pose))
+            self.pose, self.pose_time, self.pose_stamp = pose,time.monotonic(),stamp
+            if self.capture_frames is not None:
+                yaw_change = math.remainder(pose[3]-self.capture_origin[3], 2*math.pi)
+                if math.dist(pose[:3], self.capture_origin[:3]) > .03 or abs(yaw_change) > math.radians(3):
+                    self.capture_moved = True
+                    self.condition.notify_all()
+            if not self.trail or math.dist(self.trail[-1],pose[:3])>=.05:
+                self.trail.append(pose[:3])
+                if len(self.trail)>50000:
+                    self.trail=self.trail[::2]
+
+
+    def add(self, msg, odom=None, *, start_collection=None):
+        from common.ros_cloud import cloud_xyz
+        if msg.header.frame_id != 'camera_init':
+            return
+        with self.lock:
+            collection = self.collection
+        pose = self.lidar_pose(odom) if odom is not None else None
+        if (self.min_range_xy or self.max_depth_below_lidar is not None) and pose is None:
+            return
+        points = cloud_xyz(msg)
+        if not len(points):return
+        # Rx(pi) for an upside-down sensor initialized on level ground.
+        points = points * np.array([1, self.axis_sign, self.axis_sign], dtype=points.dtype)
+        ranges = None
+        if pose is not None:
+            ranges = np.hypot(points[:, 0]-pose[0], points[:, 1]-pose[1])
+            # Prefer a return seen from outside the footprint in a shared voxel.
+            order = np.argsort(-ranges)
+            points, ranges = points[order], ranges[order]
+        # Structure capture estimates the floor from the original synchronized scan.
+        capture_points, capture_ranges = points, ranges
+        if self.min_range_xy:
+            keep = ranges >= self.min_range_xy
+            points, ranges = points[keep], ranges[keep]
+        if self.max_depth_below_lidar is not None:
+            cutoff = points.dtype.type(pose[2] - self.max_depth_below_lidar)
+            keep = points[:, 2] >= cutoff
+            points, ranges = points[keep], ranges[keep]
+        keys, indices = np.unique(np.floor(points / .10).astype(np.int64),
+                                  axis=0, return_index=True)
+        with self.lock:
+            stamp = msg.header.stamp.sec + msg.header.stamp.nanosec*1e-9
+            if collection != self.collection:
+                return
+            if start_collection is not None:
+                # The remote sensor clock may have restarted during the disconnect.
+                self.reset(start_collection, new_origin=True)
+            elif stamp <= self.cloud_stamp:
+                return
+            self.cloud_stamp = stamp
+            if self.tag_scans.maxlen and pose is not None:
+                q = odom.pose.pose.orientation
+                self.tag_scans.append((stamp, capture_points, pose, (q.x, q.y, q.z, q.w)))
+            if self.capture_frames is not None and pose is not None and len(self.capture_frames) < 10:
+                local = capture_ranges <= self.search_radius+2
+                self.capture_frames.append((capture_points[local], capture_ranges[local], pose))
+                self.condition.notify_all()
+            # Count repeated sensor observations, never elapsed desktop time.
+            max_gap = 2.
+            if self.stable_seconds and stamp-self.last_prune >= max_gap:
+                self.pending = {k: span for k, span in self.pending.items() if stamp-span[1] <= max_gap}
+                self.last_prune = stamp
+            for key, idx in zip(map(tuple, keys), indices):
+                if self.stable_seconds and key not in self.cells:
+                    span = self.pending.get(key)
+                    if span is None and len(self.pending)+len(self.cells) >= POINT_LIMIT:
+                        self.full = True
+                        continue
+                    first = span[0] if span and stamp-span[1] <= max_gap else stamp
+                    if stamp-first <= self.stable_seconds:
+                        self.pending[key] = (first, stamp)
+                        continue
+                    del self.pending[key]
+                if len(self.cells) >= POINT_LIMIT and key not in self.cells:
+                    self.full = True
+                    continue
+                distance = ranges[idx] if ranges is not None else math.inf
+                if distance <= self.search_radius:
+                    if key in self.cells and distance < self.near_ranges.get(key, math.inf):
+                        continue
+                    self.near_ranges[key] = distance
+                else:
+                    self.near_ranges.pop(key, None)
+                if distance <= self.exclusion and self.exclusion:
+                    self.hidden.add(key)
+                else:
+                    self.hidden.discard(key)
+                self.cells[key] = points[idx].copy()
+            self.updated = time.monotonic()
+            self.condition.notify_all()
+            return True
+
+    def visible_points(self, preview=False):
+        values = ([point for k, point in self.cells.items() if k not in self.hidden]
+                  if self.hidden else list(self.cells.values()))
+        if preview:
+            values = values[::max(1, math.ceil(len(values)/DISPLAY_LIMIT))]
+        return np.asarray(values, dtype='<f4').reshape(-1, 3)
+
+    def snapshot(self, preview=False):
+        with self.lock:
+            return self.visible_points(preview)
+
+    def begin_capture(self):
+        with self.lock:
+            now = time.monotonic()
+            if self.capture_frames is not None:
+                raise ValueError('Captura já em andamento.')
+            if self.pose is None or self.updated is None or now-min(self.pose_time,self.updated) > 1:
+                raise ValueError('Aguarde pose e nuvem recentes.')
+            self.capture_origin = self.pose
+            self.capture_moved = False
+            self.capture_frames = []
+
+    def finish_capture(self, floor_z=None, height=None):
+        with self.condition:
+            try:
+                enough = self.condition.wait_for(
+                    lambda: self.capture_moved or len(self.capture_frames) == 10, timeout=8)
+                if self.capture_moved:
+                    raise ValueError('O rover se moveu. Capture novamente com ele parado.')
+                if not enough:
+                    raise ValueError('Não chegaram dez varreduras sincronizadas. Tente novamente.')
+                if floor_z is None:
+                    cloud = np.concatenate([points for points, _, _ in self.capture_frames])
+                    floor_z = observed_floor(cloud, self.capture_origin, self.search_radius)
+                maximum = 0.
+                for points, distances, pose in self.capture_frames:
+                    top = pose[2]+.05 if height is None else floor_z+height
+                    candidates = ((distances <= self.search_radius) & (points[:, 2] > floor_z+.05)
+                                  & (points[:, 2] <= top))
+                    maximum = max(maximum, float(distances[candidates].max(initial=0.)))
+                if not maximum:
+                    raise ValueError('Nenhum retorno da estrutura na faixa de obstáculos.')
+                self.set_exclusion(maximum)
+                return maximum
+            finally:
+                self.capture_frames = None
+
+    def set_exclusion(self, radius):
+        # Caller holds the map lock. Observations once made outside stay visible.
+        self.hidden = {key for key, distance in self.near_ranges.items() if radius and distance <= radius}
+        self.exclusion = radius
+        self.collection = uuid.uuid4().hex
+
+def save_map(directory, points, key=None):
+    if not len(points):
+        raise ValueError('Aguardando a primeira varredura registrada.')
+    name = datetime.now().strftime('%Y%m%d-%H%M%S-') + uuid.uuid4().hex[:8]
+    if key is not None:
+        name += f'-id-{map_id(key)}'
+    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as file:
+        temporary = Path(file.name)
+        try:
+            file.write(HEADER.format(len(points)).encode())
+            points.tofile(file)
+            file.flush()
+            os.fsync(file.fileno())
+            temporary.rename(directory / (name+'.ply'))
+        finally:
+            temporary.unlink(missing_ok=True)
+    return name
+
+
+def load_points(file):
+    with file.open('rb') as stream:
+        header = [stream.readline(120) for _ in range(7)]
+        count = int(header[2].split()[2])
+        if not 0 < count <= POINT_LIMIT or b''.join(header) != HEADER.format(count).encode():
+            raise ValueError('Formato de mapa incompatível.')
+        points = np.fromfile(stream, dtype='<f4', count=3*count)
+        if len(points) != count*3:
+            raise ValueError('Arquivo incompleto.')
+        return points.reshape(-1, 3)
+
+
+def saved_maps(folder):
+    revisions = []
+    for path in folder.glob('*.ply'):
+        try:
+            revisions.append((path.stem[:15], path.stat().st_mtime_ns, path.stem))
+        except FileNotFoundError:
+            continue
+    return [name for _, _, name in sorted(revisions, reverse=True)]
+
+
+def ssh_command(command):
+    remote = os.environ.get('ROVER_REMOTE', '')
+    if not re.fullmatch(r'[a-zA-Z0-9_.-]+@[a-zA-Z0-9_.-]+', remote):
+        raise ValueError('Destino SSH inválido em ROVER_REMOTE.')
+    return ['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=4',
+            '-o', 'ConnectionAttempts=2', '--', remote, command]
+
+
+def check_ssh():
+    cmd = ssh_command('true')
+    try:
+        subprocess.run(cmd, check=True, timeout=12, stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        detail = (getattr(exc, 'stderr', '') or '').strip()
+        raise ValueError(f'SSH indisponível para {cmd[-2]}. Confira a rede e tente Novo mapa novamente.'
+                         + (f' ({detail})' if isinstance(detail, str) and detail else '')) from exc
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--offline', action='store_true', help='Somente abrir mapas salvos')
+    parser.add_argument('--sem-browser', action='store_true')
+    parser.add_argument('--porta', type=int, default=8765)
+    parser.add_argument('--pasta', type=Path, default=Path.home()/'MapasRover')
+    parser.add_argument('--navegar', action='store_true', help='Habilita navegação GUIDED e preparo de missão AUTO pelo MAVROS físico')
+    parser.add_argument('--config-apriltag', type=Path,
+                        default=HERE.parents[1]/'companion/config/docking_apriltag.yaml')
+    parser.add_argument('--raio', type=float, default=.60, help='Raio de proteção centrado no MID360 em metros (padrão 0,60)')
+    parser.add_argument('--piso-z', type=float, help='Z do piso no mapa corrigido, positivo para cima (m)')
+    parser.add_argument('--altura', type=float, help='Altura a proteger acima do piso (m)')
+    parser.add_argument('--montagem', choices=('invertida','normal'), default='invertida')
+    parser.add_argument('--frente-graus', type=float, default=0., help='Ângulo anti-horário de X da IMU até a frente do rover')
+    args = parser.parse_args()
+    if not .1 <= args.raio <= 3 or not math.isfinite(args.frente_graus):
+        parser.error("Confira --raio e --frente-graus.")
+    if args.navegar and args.offline:
+        parser.error('--navegar exige modo ao vivo')
+    if args.piso_z is not None and not math.isfinite(args.piso_z):
+        parser.error('--piso-z deve ser finito')
+    if args.altura is not None and (not math.isfinite(args.altura) or args.altura <= .05):
+        parser.error('--altura deve ser finita e maior que 0,05 m')
+    folder = args.pasta.expanduser().resolve()
+    folder.mkdir(parents=True, exist_ok=True)
+    profile = HERE.parent/'fast_lio_raspberry'/'config.yaml'
+    mapping = yaml.safe_load(profile.read_text())['/**']['ros__parameters']['mapping']
+    live = Map(math.radians(args.frente_graus), args.montagem == 'invertida', mapping['extrinsic_T'],
+               args.raio, max_depth_below_lidar=WEB_MAP_DEPTH_BELOW_LIDAR_M,
+               min_range_xy=WEB_MAP_MIN_RANGE_XY_M, keep_tag_scans=args.navegar, stable_seconds=10.)
+    restart_requested = threading.Event()
+    tag_busy = False
+    operation = ''
+    expected_collection = None
+    active_bridge = None
+    restarting = False
+    error = ''
+    progress = ''
+    pipeline = HERE.parent/'fast_lio_raspberry'
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def send(self, body, mime, code=200):
+            self.send_response(code)
+            self.send_header('Content-Type', mime)
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            path = urlsplit(self.path).path
+            if path == '/':
+                self.send((HERE/'index.html').read_bytes(), 'text/html; charset=utf-8')
+            elif path == '/status':
+                if args.navegar:
+                    nav.reconnect_if_closed()
+                with live.lock:
+                    age = time.monotonic()-live.updated if live.updated else None
+                    status = dict(radius=args.raio, mounting=args.montagem, count=len(live.cells)-len(live.hidden),
+                                  pending_voxels=len(live.pending), age=age, full=live.full, collection=live.collection, tag_overlay=live.tag_overlay,
+                                  exclusion=live.exclusion, capturing=live.capture_frames is not None)
+                    status.update(pose=live.pose, pose_age=time.monotonic()-live.pose_time if live.pose else None,
+                                  trail=list(live.trail))
+                with nav.lock, live.lock:
+                    wait_reason = nav.pose_wait_reason()
+                    status.update(nav_enabled=args.navegar, fresh=not wait_reason, pose_wait=wait_reason,
+                                  ready=nav.ready, guided_wait=nav.guided_wait, goal=nav.goal,
+                                  route=[live.pose[:2], nav.goal] if live.pose and nav.goal else [],
+                                  xy=nav.onboard.view() if nav.onboard else {}, nav=nav.message)
+                    status.update(auto_wait=nav.auto_wait_reason(), auto_busy=nav.auto_busy,
+                                  auto_result=nav.auto_result)
+                    status['charging_gps_wait'] = nav.gps_wait_reason()
+                    status.update(tag_busy=tag_busy, restarting=restarting, estimator_status=progress, error=error)
+                status.update(files=saved_maps(folder),
+                              offline=args.offline)
+                self.send(json.dumps(status).encode(), 'application/json')
+            elif re.fullmatch(r'/track/[0-9]{8}-[0-9]{6}-[0-9a-f]{8}(?:-id-[0-9]{1,6})?', path):
+                track=folder/(path.split('/')[-1]+'.json')
+                self.send(track.read_bytes() if track.exists() else b'{}', 'application/json')
+            elif path == '/live':
+                self.send(live.snapshot(True).tobytes(), 'application/octet-stream')
+            elif re.fullmatch(r'/saved/[0-9]{8}-[0-9]{6}-[0-9a-f]{8}(?:-id-[0-9]{1,6})?', path):
+                try:
+                    points = load_points(folder/(path.split('/')[-1]+'.ply'))
+                    self.send(points[::max(1, math.ceil(len(points)/DISPLAY_LIMIT))].tobytes(), 'application/octet-stream')
+                except (ValueError, OSError, IndexError) as exc:
+                    self.send(str(exc).encode(), 'text/plain', 404)
+            else:
+                self.send_error(404)
+
+        def do_POST(self):
+            nonlocal restarting, progress, error, operation, expected_collection, tag_busy
+            if self.path in ('/capture-structure', '/clear-structure') and self.headers.get('X-Rover-Map') == self.path[1:]:
+                try:
+                    with nav.lock:
+                        if args.offline or tag_busy or restarting or error or nav.goal is not None or nav.auto_busy:
+                            raise ValueError('Use o mapa ao vivo com aquisição ativa e sem destino em execução.')
+                        with live.lock:
+                            if self.headers.get('X-Rover-Collection') != live.collection:
+                                raise ValueError('A coleta mudou. Atualize o mapa.')
+                            if live.capture_frames is not None:
+                                raise ValueError('Captura já em andamento.')
+                            if self.path == '/clear-structure':
+                                live.set_exclusion(0.)
+                        if self.path == '/capture-structure':
+                            if self.headers.get('X-Rover-Area-Livre') != 'confirmada':
+                                raise ValueError('Confirme que a área ao redor está livre de obstáculos.')
+                            live.begin_capture()
+                    radius = live.finish_capture(args.piso_z, args.altura) if self.path == '/capture-structure' else 0.
+                    self.send(json.dumps(dict(exclusion=radius)).encode(), 'application/json')
+                except ValueError as exc:
+                    self.send(str(exc).encode(), 'text/plain; charset=utf-8', 409)
+                return
+            if self.path in ('/reset', '/reset-fast-lio') and self.headers.get('X-Rover-Map') == self.path[1:]:
+                try:
+                    with nav.lock:
+                        if tag_busy:
+                            raise ValueError('Aguarde a medição do AprilTag.')
+                        if args.offline:
+                            raise ValueError('Abra o mapa ao vivo para iniciar uma coleta.')
+                        if nav.auto_busy:
+                            raise ValueError('Aguarde a gravação da missão.')
+                        if self.path == '/reset-fast-lio' and nav.onboard:
+                            nav.onboard.available()
+                        if nav.goal is not None:
+                            raise ValueError('Cancele a navegação antes de iniciar outro mapa.')
+                        if restarting:
+                            raise ValueError('Já há uma operação do mapa em andamento.')
+                        if live.capture_frames is not None:
+                            raise ValueError('Aguarde a captura da estrutura.')
+                        collection = self.headers.get('X-Rover-Collection')
+                        if live.collection != collection:
+                            raise ValueError('A coleta já mudou. Atualize o mapa.')
+                        restarting = True
+                        operation = 'probe' if self.path == '/reset' else 'estimator'
+                        progress = ('Testando SSH da Raspberry…' if self.path == '/reset'
+                                    else 'Reiniciando FAST-LIO na Raspberry…')
+                    if self.path == '/reset':
+                        try:
+                            started = time.monotonic()
+                            check_ssh()
+                            with live.condition:
+                                if live.updated is not None and started - live.updated < 3:
+                                    live.condition.wait_for(lambda: live.updated is not None and
+                                                            live.updated >= started, timeout=2)
+                            with nav.lock:
+                                nav.reconnect_if_closed()
+                                with live.lock:
+                                    healthy = (not error and active_bridge is not None and
+                                               active_bridge.poll() is None and live.updated is not None and
+                                               live.updated >= started and
+                                               time.monotonic()-min(live.updated, live.pose_time) < 3)
+                                if healthy:
+                                    live.reset(collection)
+                                    progress = 'SSH ativo. Nova coleta iniciada.'
+                                    restarting = False
+                                else:
+                                    operation = 'reconnect'
+                                    expected_collection = collection
+                                    progress = 'SSH ativo. Reabrindo a ponte da nuvem…'
+                                    restart_requested.set()
+                        except (ValueError, OSError) as exc:
+                            with nav.lock:
+                                restarting = False
+                                progress = str(exc)
+                            raise ValueError(str(exc)) from exc
+                        self.send(progress.encode(), 'text/plain; charset=utf-8', 200 if healthy else 202)
+                    else:
+                        with nav.lock:
+                            operation = 'estimator'
+                            restart_requested.set()
+                        self.send(b'OK', 'text/plain', 202)
+                except ValueError as exc:
+                    self.send(str(exc).encode(), 'text/plain; charset=utf-8', 409)
+                return
+            if self.path in ('/goal', '/goal-tag', '/preview-tag', '/calibrate-tag', '/goal-auto', '/cancel') and self.headers.get('X-Rover-Map') == 'navigate' and args.navegar:
+                measuring = False
+                try:
+                    if self.path == '/cancel':
+                        nav.onboard.cancel()
+                        self.send(b'OK', 'text/plain')
+                        return
+                    collection = self.headers.get('X-Rover-Collection')
+                    tag_request = self.path in ('/preview-tag', '/goal-tag', '/calibrate-tag')
+                    if not tag_request:
+                        size = int(self.headers.get('Content-Length', 0))
+                        if not 0 < size <= 256:
+                            raise ValueError('Destino inválido')
+                        goal = json.loads(self.rfile.read(size))
+                    with nav.lock:
+                        if tag_busy or restarting or error or live.capture_frames is not None:
+                            raise ValueError('Aguarde o término da operação do mapa.')
+                        if collection != live.collection:
+                            raise ValueError('Escolha um destino no mapa atual.')
+                        if self.path == '/goal-auto':
+                            target = nav.prepare_auto(goal)
+                        else:
+                            if nav.auto_busy or (self.path not in ('/preview-tag','/calibrate-tag') and not nav.ready):
+                                raise ValueError('Confira armamento e GUIDED e aguarde a gravação de missão.')
+                            if tag_request:
+                                if nav.goal is not None:
+                                    raise ValueError('Aguarde o término da navegação para medir a parede.')
+                                if self.path == '/goal-tag':
+                                    nav.onboard.available()
+                                measuring = tag_busy = True
+                                with live.lock:
+                                    live.tag_overlay = None
+                            else:
+                                key = map_id(self.headers.get('X-Rover-Map-ID'))
+                                meta, points, track = nav.onboard.prepare(live, goal, collection, key=key)
+                                with live.lock:
+                                    live.tag_overlay = None
+                    if self.path == '/goal-auto':
+                        result = nav.upload_auto(target)
+                    else:
+                        if tag_request:
+                            from destino_apriltag import localizar, ponto_de_parada
+                            tag, overlay = localizar(args.config_apriltag, live, nav, collection,
+                                            os.environ.get('ROVER_CAMERA_URL'), allow_preview=True,
+                                            recalibrate=self.path == '/calibrate-tag', reference_for=nav.onboard.wall)
+                            with nav.lock, live.lock:
+                                if collection != live.collection or live.pose is None or restarting or error:
+                                    raise ValueError('Estado do rover ou da aquisição mudou durante a medição')
+                                if not 0 <= live.pose_stamp-tag['stamp'] <= 2 or math.dist(
+                                        live.pose[:3], tag['rover_pose'][:3]) > .04:
+                                    raise ValueError('Pose mudou ou a medição do AprilTag expirou')
+                                goal = ponto_de_parada(live.pose, tag['center'])
+                                overlay.update(id=tag['id'], destination=[*goal, live.pose[2]],
+                                               calibrated=tag['calibrated'], collection=collection)
+                                if self.path == '/calibrate-tag':
+                                    live.dock_walls[tag['id']] = overlay['wall']
+                                live.tag_overlay = overlay
+                                if self.path == '/goal-tag':
+                                    expected = self.headers.get('X-Rover-Map-ID')
+                                    if expected is not None and map_id(expected) != tag['id']:
+                                        raise ValueError(f"AprilTag visível {tag['id']} difere do ID esperado {expected}")
+                                    if not nav.ready:
+                                        raise ValueError(nav.guided_wait or 'Aguarde GUIDED e armamento')
+                                    meta, _, _ = nav.onboard.prepare(live, goal, collection, reference_only=True)
+                                    meta.update(map_id=tag['id'], tag_id=tag['id'], wall=overlay['wall'])
+                            if self.path != '/goal-tag':
+                                self.send(f"AprilTag {tag['id']} · parede medida. Para cadastrar, salve o mapa com esse ID.".encode(),
+                                          'text/plain; charset=utf-8')
+                                return
+                            result = nav.onboard.use_saved(meta)
+                        else:
+                            result = nav.onboard.deliver(meta, points, track, save_map)
+                        if tag_request:
+                            result = f"AprilTag {tag['id']} · destino X {goal[0]:.2f}, Y {goal[1]:.2f} m. " + result
+                    self.send(result.encode(), 'text/plain; charset=utf-8')
+                except (ValueError, TypeError, OSError) as exc:
+                    self.send(str(exc).encode(), 'text/plain; charset=utf-8', 409)
+                finally:
+                    if measuring:
+                        with nav.lock:
+                            tag_busy = False
+                return
+            if self.path != '/save' or self.headers.get('X-Rover-Map') not in ('save', 'save-recharge'):
+                self.send_error(400)
+                return
+            try:
+                key = map_id(self.headers.get('X-Rover-Map-ID'))
+                collection = self.headers.get('X-Rover-Collection')
+                size = int(self.headers.get('Content-Length', 0))
+                if not 0 <= size <= 1024:
+                    raise ValueError('Dados do ponto de recarga inválidos.')
+                body = json.loads(self.rfile.read(size)) if size else {}
+                if not isinstance(body, dict):
+                    raise ValueError('Informe o ponto de recarga em X,Y.')
+                if args.navegar:
+                    with nav.lock, live.lock:
+                        if tag_busy or restarting or error or live.capture_frames is not None or not live.pose:
+                            raise ValueError('Aguarde uma coleta estável')
+                        charging = nav.charging_point(key, collection, body.get('xy'), body.get('gps'))
+                        meta, points, track = nav.onboard.prepare(live, charging['xy'], collection, key=key)
+                        meta['charging_point'] = charging
+                        if live.tag_overlay and live.tag_overlay['id'] == key:
+                            track['tag_overlay'] = live.tag_overlay
+                    result = nav.onboard.deliver(meta, points, track, save_map, archive_only=True)
+                    self.send(result.encode(), 'text/plain; charset=utf-8')
+                    return
+                with nav.lock, live.lock:
+                    charging = nav.charging_point(key, collection, body.get('xy'), body.get('gps'))
+                    track = dict(map_id=key, radius=args.raio, exclusion=live.exclusion, mounting=args.montagem,
+                                 docking=dict(goal=charging['xy'], charging_point=charging),
+                                 pose=live.pose, pose_stamp=live.pose_stamp, collection=live.collection,
+                                 yaw=live.yaw_offset, origin=live.lidar_origin.tolist(), trail=list(live.trail))
+                    if live.tag_overlay is not None:
+                        track['tag_overlay'] = live.tag_overlay
+                    points = live.visible_points()
+                name = save_map(folder, points, key)
+                try:
+                    (folder/(name+'.json')).write_text(json.dumps(track))
+                except OSError:
+                    (folder/(name+'.ply')).unlink()
+                    raise
+                self.send(f'Mapa {key} salvo no PC ({name}.ply)'.encode(), 'text/plain; charset=utf-8')
+            except (OSError, ValueError) as exc:
+                self.send(str(exc).encode(), 'text/plain; charset=utf-8', 409)
+
+    server = ThreadingHTTPServer(('127.0.0.1', args.porta), Handler)
+    nav = Navigation(live,args)
+    stop = threading.Event()
+
+    @contextmanager
+    def child_process(command):
+        child = subprocess.Popen(command, start_new_session=True)
+        try:
+            yield child
+        finally:
+            if child.poll() is None:
+                try:
+                    os.killpg(child.pid, signal.SIGTERM)
+                    child.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    os.killpg(child.pid, signal.SIGKILL)
+                    child.wait()
+                except ProcessLookupError:
+                    pass
+
+    def receive(action, collection):
+        nonlocal restarting, progress, active_bridge, error
+        waiting = action in ('estimator', 'reconnect')
+        import rclpy
+        from message_filters import Subscriber, TimeSynchronizer
+        from nav_msgs.msg import Odometry
+        from sensor_msgs.msg import PointCloud2
+        from sensor_msgs_py.point_cloud2 import create_cloud_xyz32
+        from std_msgs.msg import Header
+        from rclpy.qos import qos_profile_sensor_data
+        node = rclpy.create_node('mapa_web_pc')
+        try:
+            odom = Subscriber(node, Odometry, '/lio_pi/odometry', qos_profile=qos_profile_sensor_data)
+            cloud = Subscriber(node, PointCloud2, '/lio_pi/cloud_registered', qos_profile=qos_profile_sensor_data)
+            def on_odometry(msg):
+                if not (waiting and action == 'reconnect'):
+                    live.odometry(msg)
+
+            def on_pair(cloud_msg, odom_msg):
+                nonlocal waiting, restarting, progress, error
+                recovering = waiting and action == 'reconnect'
+                accepted = live.add(cloud_msg, odom_msg, start_collection=collection if recovering else None)
+                if waiting and accepted:
+                    if recovering:
+                        live.odometry(odom_msg)
+                    with nav.lock:
+                        progress = ('Ponte SSH reconectada. Nova coleta recebendo nuvem e odometria.'
+                                    if recovering else 'FAST-LIO zerado. Nova pose e nuvem recebidas.')
+                        restarting = False
+                        error = ''
+                        waiting = False
+
+            odom.registerCallback(on_odometry)
+            pairs = TimeSynchronizer([cloud, odom], 12)
+            pairs.registerCallback(on_pair)
+            publisher = node.create_publisher(PointCloud2, '/lio_pi/map_pc', qos_profile_sensor_data)
+
+            def publish_map():
+                if not publisher.get_subscription_count():
+                    return
+                points = live.snapshot(preview=True)
+                # Undo the web view's Rx(pi) to publish in the original FAST-LIO frame.
+                points[:, 1:] *= live.axis_sign
+                header = Header(frame_id='camera_init')
+                stamp_ns = round(live.cloud_stamp * 1e9)
+                header.stamp.sec, header.stamp.nanosec = divmod(stamp_ns, 10**9)
+                publisher.publish(create_cloud_xyz32(header, points))
+
+            node.create_timer(1.0, publish_map)
+            command = [sys.executable, str(pipeline/'receber_resultados.py'), '--sem-mapa-pc']
+            with child_process(command) as bridge:
+                with nav.lock:
+                    active_bridge = bridge
+                deadline = time.monotonic() + 60
+                while not stop.is_set() and not restart_requested.is_set():
+                    if bridge.poll() is not None:
+                        raise RuntimeError('A ponte da nuvem encerrou. Confira a Raspberry e o FAST-LIO e clique em Novo mapa para reconectar.')
+                    rclpy.spin_once(node, timeout_sec=.15)
+                    if waiting and time.monotonic() > deadline:
+                        raise RuntimeError('Sem nova nuvem e odometria sincronizadas em 60 s. Confira o MID360 e tente Novo mapa.')
+        finally:
+            with nav.lock:
+                active_bridge = None
+            node.destroy_node()
+
+    def acquisition():
+        nonlocal restarting, progress, error
+        initial = True
+        while not stop.is_set():
+            if not initial and not restart_requested.wait(.25):
+                continue
+            with nav.lock:
+                action = 'initial' if initial else operation
+                collection = expected_collection
+                if not initial:
+                    restart_requested.clear()
+            initial = False
+            try:
+                if action != 'reconnect':
+                    command = (ssh_command('docker restart rover-mid360-fastlio') if action == 'estimator'
+                               else [str(pipeline/'iniciar.sh'), '--sem-rviz'])
+                    with child_process(command) as process:
+                        deadline = time.monotonic() + 45 if action == 'estimator' else math.inf
+                        while process.poll() is None:
+                            if stop.wait(.15):
+                                return
+                            if restart_requested.is_set():
+                                break
+                            if time.monotonic() > deadline:
+                                raise RuntimeError('Sem confirmação do reinício pela Raspberry.')
+                        if restart_requested.is_set():
+                            continue
+                        if process.returncode:
+                            raise RuntimeError('Falha ao iniciar FAST-LIO. Confira o SSH e o contêiner rover-mid360-fastlio.')
+                if action == 'estimator':
+                    with nav.lock:
+                        live.reset(live.collection, new_origin=True)
+                        error = ''
+                        progress = 'FAST-LIO reiniciado. Aguardando nova odometria e nuvem…'
+                receive(action, collection)
+            except Exception as exc:
+                with nav.lock:
+                    error = str(exc)
+                    if action != 'initial' and not restart_requested.is_set() and operation == action:
+                        restarting = False
+                        progress = ''
+
+    worker = None
+    try:
+        if not args.offline:
+            import rclpy
+            from rclpy.signals import SignalHandlerOptions
+            rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+            worker = threading.Thread(target=acquisition, daemon=True)
+            worker.start()
+        url = f'http://127.0.0.1:{server.server_port}'
+        print(f'{url}  |  Mapas: {folder}', flush=True)
+        if not args.sem_browser:
+            threading.Thread(target=webbrowser.open, args=(url,), daemon=True).start()
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        stop.set()
+        nav.close()
+        if worker:
+            worker.join(5)
+        if not args.offline and rclpy.ok():
+            rclpy.shutdown()
+        server.server_close()
+
+
+if __name__ == '__main__':
+    main()

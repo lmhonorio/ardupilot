@@ -59,6 +59,7 @@ def fuse(lidar, qr, now_stamp):
     LiDAR is mandatory. QR only adds a capped innovation after identity/time/
     residual checks. Never blend poses from different epochs while turning.
     """
+    label='apriltag' if qr is not None and qr.get('source')=='apriltag' else 'qr'
     p=dict(lidar)
     if not all(math.isfinite(p[k]) for k in ('forward','right','normal_yaw','stamp','rms')):
         raise ValueError('LiDAR nao finito')
@@ -67,19 +68,19 @@ def fuse(lidar, qr, now_stamp):
     p['fusion']='lidar_only'
     if qr is None:return p
     if not all(math.isfinite(qr.get(k,float('nan'))) for k in ('forward','right','normal_yaw','stamp','reprojection_px')):
-        p['fusion']='qr_invalid';return p
+        p['fusion']=label+'_invalid';return p
     # Runtime aligns timestamp by a stationary gate; otherwise only diagnosis.
     delta=math.hypot(qr['forward']-p['forward'],qr['right']-p['right'])
     dh=(qr['normal_yaw']-p['normal_yaw']+math.pi)%(2*math.pi)-math.pi
     if not qr.get('identity_ok') or abs(qr['stamp']-p['stamp'])>.12 or qr['reprojection_px']>1. or not qr.get('stationary',False):
-        p['fusion']='qr_not_trusted';return p
+        p['fusion']=label+'_not_trusted';return p
     if delta>.15 or abs(dh)>math.radians(8):
-        p['fusion']='qr_divergent';return p
+        p['fusion']=label+'_divergent';return p
     weight=min(.15, .15*(1.-min(1.,qr['reprojection_px'])))
     for k in ('forward','right'):
         p[k]+=max(-.015,min(.015,weight*(qr[k]-p[k])))
     p['normal_yaw']+=max(-math.radians(.5),min(math.radians(.5),weight*dh))
-    p['fusion']='lidar_qr'
+    p['fusion']='lidar_'+label
     return p
 
 

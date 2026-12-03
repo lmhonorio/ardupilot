@@ -11,11 +11,16 @@ import zlib
 import rclpy
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import PointCloud2, Imu
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "../rede"))
+from rede_rover import endpoints
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--remote', default=os.environ.get('ROVER_REMOTE', 'rover@192.168.0.167'))
+    p.add_argument('--remote', default=os.environ.get("ROVER_REMOTE") or endpoints()["ssh"])
     a = p.parse_args()
     if not re.fullmatch(r'[a-zA-Z0-9_.-]+@[a-zA-Z0-9_.-]+', a.remote): p.error('Destino SSH invalido')
     cmd = ['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8', '-o', 'ServerAliveInterval=5',

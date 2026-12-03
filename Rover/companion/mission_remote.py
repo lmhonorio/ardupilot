@@ -8,10 +8,13 @@ import re
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "../rede"))
+from rede_rover import endpoints
+
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('mission_file');p.add_argument('--remote',default=os.environ.get('ROVER_REMOTE','rover@192.168.0.167'))
+    p.add_argument('mission_file');p.add_argument('--remote',default=os.environ.get("ROVER_REMOTE") or endpoints()["ssh"])
     a=p.parse_args()
     if not re.fullmatch(r'[A-Za-z0-9_.-]+@[A-Za-z0-9_.-]+',a.remote):p.error('Destino SSH invalido')
     path=Path(a.mission_file).expanduser().resolve()

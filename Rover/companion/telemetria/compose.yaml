@@ -1,0 +1,100 @@
+name: rover-telemetria
+services:
+  link:
+    image: rover-companion:mavros
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      ARDUPILOT_DEVICE: ${ARDUPILOT_DEVICE:-/dev/serial/by-id/usb-CubePilot_CubeOrange+_340027001451323039383833-if00}
+    volumes:
+      - /dev:/host-dev:ro
+      - ./vigiar_link.py:/opt/vigiar_link.py:ro
+    device_cgroup_rules:
+      - 'c 166:* rw'
+      - 'c 188:* rw'
+    command: [python, -u, /opt/vigiar_link.py]
+  mavros:
+    image: rover-companion:mavros
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-20}
+    depends_on: [link]
+    command: [ros2, launch, mavros, apm.launch, 'fcu_url:=udp://:14555@', 'gcs_url:=${GCS_URL:-udp-b://:14558@:14550}', 'namespace:=/']
+  camera:
+    image: rover-companion:apriltag
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-20}
+    volumes:
+      - ../config:/config:ro
+      - ../source/python/docking_apriltag:/opt/rover/Rover/python/docking_apriltag:ro
+    command: [python, -m, docking_apriltag.publicar_imagem, --config, /config/docking_apriltag.yaml]
+  docking:
+    profiles: [docking]
+    image: rover-companion:mavros
+    network_mode: host
+    pid: host
+    ipc: host
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-20}
+      FASTDDS_BUILTIN_TRANSPORTS: UDPv4
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    volumes:
+      - ../config:/config:ro
+      - ../source/python/docking_apriltag:/opt/rover/Rover/python/docking_apriltag:ro
+      - ../source/mid360/mapa_web:/opt/rover/Rover/mid360/mapa_web:ro
+      - ../../mid360/fast_lio_raspberry/config.yaml:/test/config.yaml:ro
+  docking-xy:
+    image: rover-companion:mavros
+    container_name: rover-docking-xy
+    network_mode: host
+    pid: host
+    ipc: host
+    restart: unless-stopped
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-20}
+      FASTDDS_BUILTIN_TRANSPORTS: UDPv4
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    volumes:
+      - ../source/mid360/mapa_web:/opt/mapa:ro
+      - ../source/python/docking_apriltag:/opt/rover/Rover/python/docking_apriltag:ro
+      - ../docking-xy:/data
+    command: [python, -u, /opt/mapa/ordem_xy.py, servir]
+  missao-dock:
+    image: rover-companion:mavros
+    container_name: rover-missao-dock
+    network_mode: host
+    pid: host
+    ipc: host
+    restart: unless-stopped
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-20}
+      FASTDDS_BUILTIN_TRANSPORTS: UDPv4
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    volumes:
+      - ../source/mid360/mapa_web:/opt/mapa:ro
+      - ../source/python/docking_apriltag:/opt/rover/Rover/python/docking_apriltag:ro
+      - ../config:/config:ro
+      - ../docking-xy:/data
+    command: [python, -u, /opt/mapa/missao_tag.py]
+  mapa-auto:
+    image: rover-companion:mavros
+    container_name: rover-mapa-auto
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-20}
+      FASTDDS_BUILTIN_TRANSPORTS: UDPv4
+      MAPA_PROFILE_DIR: /var/lib/mapa-auto
+      PYTHONPATH: /opt/mapa
+    volumes:
+      - ../source/mid360/mapa_web:/opt/mapa:ro
+      - mapa-auto:/var/lib/mapa-auto
+    command: [python, -u, /opt/mapa/perfil_auto.py]
+volumes:
+  mapa-auto:

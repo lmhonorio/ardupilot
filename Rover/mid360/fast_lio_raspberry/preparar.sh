@@ -2,7 +2,7 @@
 # Run on the PC. Only builds the native timing adapter on the Pi.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd)
-remote=${ROVER_REMOTE:-rover@192.168.0.167}
+remote=${ROVER_REMOTE:-$(python3 "$(dirname -- "${BASH_SOURCE[0]}")/../../rede/rede_rover.py" ssh)}
 [[ "$remote" =~ ^[a-zA-Z0-9_.-]+@[a-zA-Z0-9_.-]+$ ]] || exit 2
 ssh "$remote" 'mkdir -p ~/mid360/fast_lio_raspberry/ws/src'
 scp -q "$here"/{compose.yaml,config.yaml,enviar_resultados.py,verificar.py} "$remote:mid360/fast_lio_raspberry/"

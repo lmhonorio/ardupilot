@@ -2,7 +2,7 @@
 # Execute no computador; aquisicao real pela Ethernet da Raspberry.
 set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd)
-remote=${ROVER_REMOTE:-rover@192.168.0.167}
+remote=${ROVER_REMOTE:-$(python3 "$(dirname -- "${BASH_SOURCE[0]}")/../rede/rede_rover.py" ssh)}
 [[ "$remote" =~ ^[a-zA-Z0-9_.-]+@[a-zA-Z0-9_.-]+$ ]] || exit 2
 case "${1:-help}" in
   up)

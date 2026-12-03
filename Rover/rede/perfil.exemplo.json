@@ -1,0 +1,39 @@
+{
+  "wifi": {
+    "redes": [
+      {
+        "ssid": "Rover_docker_1",
+        "senha": ""
+      },
+      {
+        "ssid": "GrinADV",
+        "senha": ""
+      }
+    ],
+    "gateway": "192.168.1.1"
+  },
+  "raspberry": {
+    "usuario": "rover",
+    "host": "Rover-1.local",
+    "ip_wifi": null
+  },
+  "pc": {
+    "ip": "192.168.1.186"
+  },
+  "camera": {
+    "ip": "192.168.1.161",
+    "porta": 8080,
+    "caminho": "/stream.mjpg"
+  },
+  "mid360": {
+    "ip": "192.168.1.121",
+    "ip_eth0_raspberry": "192.168.1.50"
+  },
+  "servicos": {
+    "qground_udp": 14558,
+    "qground_pc_udp": 14550,
+    "mqtt_tcp": 1883,
+    "rtsp_tcp": 9001,
+    "mapa_http_local": 8765
+  }
+}

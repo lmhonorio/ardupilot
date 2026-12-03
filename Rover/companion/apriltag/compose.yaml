@@ -1,0 +1,12 @@
+name: rover-apriltag-diagnostic
+services:
+  diagnostic:
+    image: rover-companion:apriltag
+    network_mode: host
+    restart: 'no'
+    environment:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    volumes:
+      - ./config:/config:ro
+    command: [python, -m, docking_apriltag.diagnostico, --config, /config/docking_apriltag.yaml, --seconds, '20']
