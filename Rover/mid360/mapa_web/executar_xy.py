@@ -16,7 +16,7 @@ from sensor_msgs.msg import PointCloud2
 
 from common.ros_cloud import cloud_xyz
 from docking_apriltag.entrar import Controle, stamp
-from localizacao_xy import Localizacao, Percurso
+from localizacao_xy import Localizacao, ParadaXY, Percurso, SaidaDock
 from servidor import Map
 
 
@@ -47,10 +47,17 @@ def domain(name, number):
         ctx.try_shutdown()
 
 
-def navigate(meta, reference, cancelled, update, passive=False):
+def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
     registration = Localizacao(reference)
     geometry = Map(meta['yaw'], meta['sign'] == -1, meta['origin'])
-    approach = Percurso(meta['goal'], meta.get('wall_center'))
+    initial_pose = resume['raw'] if resume else meta['pose']
+    exiting = meta.get('kind') == 'saida'
+    if exiting:
+        approach = SaidaDock(meta['charging_xy'], meta['wall'])
+        if math.dist(approach.points[-1], meta['goal']) > .001:
+            raise ValueError('Destino de saída incompatível com o eixo da estação')
+    else:
+        approach = Percurso(meta['goal'], meta['wall'] if meta.get('wall_center') is not None else None)
     flip = np.array([1, meta['sign'], meta['sign']], dtype=np.float32)
     latest = None
     def pair(scan, odom):
@@ -66,24 +73,28 @@ def navigate(meta, reference, cancelled, update, passive=False):
         odometry = Subscriber(lidar, Odometry, '/lio_pi/odometry', qos_profile=qos_profile_sensor_data)
         sync = TimeSynchronizer([cloud, odometry], 12)
         sync.registerCallback(pair)
+        hold_since = None
+        hold_check = ParadaXY()
         ctl = mission = None
         if not passive:
             node = stack.enter_context(domain('controlar_docking_xy', int(os.getenv('ROS_DOMAIN_ID', 20))))
             from home_xy import HomeDestino
-            home = HomeDestino(node, meta)
+            home = None if exiting else HomeDestino(node, meta)
             ctl = Controle(node)
             def finish(exc_type, exc, traceback):
-                ctl.finish(require_hold=exc_type is None)
+                if hold_since is None:
+                    ctl.finish(require_hold=exc_type is None)
             stack.push(finish)
             if meta.get('mission_token'):
                 from missao_tag import MissionFeed, matches_handoff
                 mission = MissionFeed(node)
         started = time.monotonic()
-        if not -.5 <= time.time() - meta['stamp'] <= 65:
+        if not -.5 <= time.time() - (resume['stamp'] if resume else meta['stamp']) <= 65:
             raise ValueError('A coleta enviada expirou')
         previous_stamp = last_good = last_report = 0.
         previous_raw = None
-        best_distance = math.inf
+        started_exit = False
+        best_angle = best_distance = math.inf
         last_progress = started
         v = w = 0.
         matches = 0
@@ -92,7 +103,15 @@ def navigate(meta, reference, cancelled, update, passive=False):
             if cancelled():
                 raise ValueError('Cancelado pelo operador')
             now = time.monotonic()
-            if ctl is not None:
+            if hold_since is not None:
+                with ctl.lock:
+                    state = ctl.state
+                    if (not state.connected or state.mode != 'HOLD' or
+                            not -.05 <= time.time()-stamp(state) < 2.5):
+                        raise ValueError('Cube deixou de confirmar HOLD durante a medição final')
+                if now-hold_start_monotonic > 6:
+                    raise ValueError('Parada final instável em HOLD. Confira o erro X,Y e o rumo no mapa.')
+            elif ctl is not None:
                 if now-started < 4 and (ctl.state is None or not ctl.pub.get_subscription_count()):
                     time.sleep(.03)
                     continue
@@ -127,8 +146,8 @@ def navigate(meta, reference, cancelled, update, passive=False):
                             abs(math.remainder(raw[3]-meta['pose'][3], 2*math.pi)) > math.radians(1.5)):
                         raise ValueError('Rover se moveu entre a projeção e a transferência para GUIDED')
                 if previous_raw is None:
-                    if (math.dist(raw[:3], meta['pose'][:3]) > .8 or
-                            abs(math.remainder(raw[3]-meta['pose'][3], 2*math.pi)) > .65):
+                    if (math.dist(raw[:3], initial_pose[:3]) > .8 or
+                            abs(math.remainder(raw[3]-initial_pose[3], 2*math.pi)) > .65):
                         raise ValueError('Pose inicial incompatível com o mapa enviado')
                 elif math.dist(previous_raw[:3], raw[:3]) > .35 or abs(
                         math.remainder(raw[3]-previous_raw[3], 2*math.pi)) > .35:
@@ -141,6 +160,8 @@ def navigate(meta, reference, cancelled, update, passive=False):
                     if time.time()-ts > .55:
                         raise ValueError('Registro atrasado')
                 except ValueError as exc:
+                    hold_check.reset()
+                    approach.arrival.settling.reset()
                     reason = str(exc)
                     matches = 0
                     v = w = 0.
@@ -149,8 +170,30 @@ def navigate(meta, reference, cancelled, update, passive=False):
                     last_good = time.monotonic()
                     result = dict(pose=pose, distance=math.dist(pose[:2], meta['goal']),
                                   approach_points=approach.points, residual=residual)
+                    yaw_error = 0.
+                    if approach.heading is not None:
+                        yaw_error = math.remainder(approach.heading-pose[3], 2*math.pi)
+                        result.update(axis_heading_deg=math.degrees(approach.heading),
+                                      heading_error_deg=math.degrees(yaw_error))
+                    if hold_since is not None:
+                        # Ignore scans acquired before the Cube acknowledged HOLD.
+                        if ts > hold_since:
+                            result.update(stage=approach.stage, leg_index=approach.index,
+                                          leg_distance=result['distance'], speed_command_m_s=0.,
+                                          yaw_rate_command_rad_s=0.)
+                            update(**result)
+                            if hold_check.observe(pose[:2], result['distance'], ts, yaw_error):
+                                message = ('Saída em ré concluída 1 m além de P2' if exiting else
+                                           'Parada confirmada no destino do MID360')
+                                return dict(result, message=message)
+                        continue
                     if passive and matches >= 3:
                         return result
+                    if exiting and not started_exit:
+                        if resume:
+                            approach.resume_passage(pose, resume)
+                        elif not approach.inside(pose):
+                            raise ValueError('FAST-LIO não confirma o rover no destino de recarga')
                     if mission is not None and matches >= 3 and ctl.phase=='preparo':
                         with ctl.lock:
                             ctl.check()
@@ -163,21 +206,39 @@ def navigate(meta, reference, cancelled, update, passive=False):
                         if ctl is not None and ctl.phase == 'controle':
                             ctl.velocity(0., 0.)
                         continue
+                    started_exit = exiting
                     previous_stage = approach.index
-                    v, w, distance, done = approach.step(pose, ts)
+                    try:
+                        v, w, distance, done = approach.step(pose, ts)
+                    except ValueError:
+                        update(**result, stage=approach.stage, leg_index=approach.index,
+                               leg_distance=math.dist(pose[:2], approach.points[approach.index]),
+                               speed_command_m_s=0., yaw_rate_command_rad_s=0.)
+                        raise
                     with ctl.lock:
                         ctl.check()
-                        result['home_status'] = home.step(pose, ts)
-                    result.update(stage=approach.stage, leg_index=approach.index, leg_distance=distance)
+                        if home is not None:
+                            result['home_status'] = home.step(pose, ts)
+                    result.update(stage=approach.stage, leg_index=approach.index, leg_distance=distance,
+                                  speed_command_m_s=v, yaw_rate_command_rad_s=w)
                     if previous_stage != approach.index:
-                        best_distance, last_progress = math.inf, last_good
-                    if distance < best_distance - .02:
+                        best_angle = best_distance = math.inf
+                        last_progress = last_good
+                    final_leg = approach.index == len(approach.points)-1
+                    if final_leg and approach.heading is not None and abs(yaw_error) < best_angle-math.radians(1):
+                        best_angle, last_progress = abs(yaw_error), last_good
+                    if distance < best_distance - (.004 if final_leg else .02):
                         best_distance = distance
                         last_progress = last_good
-                    if last_good - last_progress > 30:
+                    if not done and last_good - last_progress > 30:
+                        update(**result)
                         raise ValueError('Sem aproximação mensurável ao destino por 30 s')
                     if done and matches >= 3:
-                        return dict(result, message='Parada confirmada no destino do MID360')
+                        update(**result, checking_final_hold=True)
+                        ctl.finish(require_hold=True)
+                        hold_since = time.time()
+                        hold_start_monotonic = time.monotonic()
+                        continue
                     if last_good-last_report >= .7:
                         update(**result)
                         last_report = last_good
@@ -185,7 +246,7 @@ def navigate(meta, reference, cancelled, update, passive=False):
                 v = w = 0.
                 matches = 0
                 reason = 'Sem varredura recente'
-            if ctl is not None and ctl.phase == 'controle':
+            if hold_since is None and ctl is not None and ctl.phase == 'controle':
                 ctl.velocity(v, w)
             if time.monotonic() - (last_good or started) > (3 if last_good else 12):
                 raise ValueError(reason)

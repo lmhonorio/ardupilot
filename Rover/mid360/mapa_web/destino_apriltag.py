@@ -16,14 +16,6 @@ from parede_dock import calibrar_parede, confirmar_parede_cadastrada, face_overl
 RECUO_M = .50
 
 
-def ponto_de_parada(rover, tag):
-    delta = np.asarray(tag[:2]) - rover[:2]
-    dist = np.linalg.norm(delta)
-    if not math.isfinite(dist) or dist < RECUO_M:
-        raise ValueError('AprilTag a menos de 50 cm do MID360; não há destino intermediário')
-    return (np.asarray(tag[:2]) - RECUO_M * delta/dist).tolist()
-
-
 def projecao_visual(body, corners, camera, origin, size):
     # Display-only fallback when a single scan cannot constrain the tag plane.
     half = size / 2

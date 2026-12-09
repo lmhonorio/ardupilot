@@ -14,6 +14,7 @@ import time
 import numpy as np
 
 ROOT = Path(os.environ.get('DOCKING_XY_DIR', '/data'))
+DOCK_OFFSETS_M = (2., 1.)
 ACTIVE = ('recebida', 'executando')
 MAX_BYTES = 12_000_000 + 4096
 
@@ -125,13 +126,40 @@ def store_map(payload, digest, *, replace_wall=False):
     return dict(map_id=key, sha256=digest, dock=bool(meta.get('wall')))
 
 
-def docking_points(goal, center):
-    outward = np.asarray(goal, dtype=float) - np.asarray(center[:2], dtype=float)
-    length = np.linalg.norm(outward)
-    if not math.isfinite(length) or length < .02:
-        raise ValueError('Destino coincidente com a tag; eixo de entrada indefinido')
-    direction = outward / length
-    return [(goal + offset * direction).tolist() for offset in (5., 3., 0.)]
+def docking_points(goal, wall):
+    """P2, P1 e destino na perpendicular horizontal orientada para a abertura."""
+    if wall is None:
+        return [list(goal)]
+    center = np.asarray(wall['center'][:2], dtype=float)
+    a, b = wall['across'][:2]
+    length = math.hypot(a, b)
+    if not math.isfinite(length) or length < .01:
+        raise ValueError('Eixo da estação inválido')
+    outward = np.array([b, -a]) / length
+    depth = .50 if goal is None else float((np.asarray(goal)-center) @ outward)
+    if not math.isfinite(depth) or depth <= 0:
+        raise ValueError('Destino incompatível com o eixo externo da estação')
+    return [(center + outward*(depth+offset)).tolist() for offset in (*DOCK_OFFSETS_M, 0.)]
+
+
+def station_geometry(meta):
+    """Resolve também cadastros antigos. GPS do ponto original só vale no mesmo X,Y."""
+    charge = meta.get('charging_point')
+    wall = meta.get('wall')
+    if not wall or not charge:
+        return meta
+    xy = charge.get('xy') if isinstance(charge, dict) else None
+    if (not isinstance(xy, list) or len(xy) != 2 or
+            not all(type(v) in (int, float) and math.isfinite(v) for v in xy)):
+        raise ValueError('Ponto de recarga X,Y inválido no mapa cadastrado')
+    points = docking_points(None if charge.get('source') == 'apriltag' else xy, wall)
+    goal = points[-1]
+    charge = dict(charge, xy=goal)
+    gps = charge.get('gps') or {}
+    if math.dist(xy, goal) > 1e-6 and gps.get('latitude') is not None:
+        charge['gps'] = dict(source='unavailable', datum='WGS84', latitude=None, longitude=None,
+                             reason='A posição GPS cadastrada corresponde ao destino anterior fora do eixo.')
+    return dict(meta, charging_point=charge, goal=goal, approach_points=points)
 
 
 def prepared_reference(request):
@@ -166,38 +194,28 @@ def prepared_reference(request):
     rotation = np.array([[c,s,0],[-s,c,0],[0,0,1]])
     transformed = (points-wall['center']) @ rotation + observed['center']
     center = np.array(observed['center'][:2])
-    delta = center-np.array(request['pose'][:2])
-    length = np.linalg.norm(delta)
-    if not .50 <= length <= 30:
+    if not .50 <= math.dist(center, request['pose'][:2]) <= 30:
         raise ValueError('Distância à parede fora do intervalo de aproximação')
-    if 'charging_point' in saved:
-        charge = saved['charging_point']
-        xy = charge.get('xy') if isinstance(charge, dict) else None
-        if (not isinstance(xy, list) or len(xy) != 2 or
-                not all(type(v) in (int, float) and math.isfinite(v) for v in xy)):
-            raise ValueError('Ponto de recarga X,Y inválido no mapa cadastrado')
-        goal = ((np.asarray(xy)-wall['center'][:2]) @ rotation[:2,:2] + center).tolist()
-    else:
-        # Legacy station maps contain only the wall and the 50 cm standoff.
-        across = np.asarray(observed['across'][:2])
-        normal = np.array([-across[1], across[0]]) / np.linalg.norm(across)
-        if normal @ delta < 0:
-            normal = -normal
-        goal = (center-.50*normal).tolist()
+    saved = station_geometry(saved)
+    charge = saved.get('charging_point')
+    xy = ((np.asarray(charge['xy'])-wall['center'][:2]) @ rotation[:2,:2] + center
+          if charge else None)
+    approach = docking_points(xy, observed)
+    goal = approach[-1]
     meta = dict(request, kind='docking', goal=goal, wall_center=observed['center'],
-                approach_points=docking_points(goal, center),
+                approach_points=approach,
                 home_gps=(saved.get('charging_point') or {}).get('gps'),
                 reference_sha256=hashlib.sha256(payload).hexdigest())
     return meta, transformed
 
 
-def activate_saved(request):
+def activate_saved(request, *, retry_claim=None):
     meta, transformed = prepared_reference(request)
     data = encode(meta, transformed)
-    return receive(data, hashlib.sha256(data).hexdigest())
+    return receive(data, hashlib.sha256(data).hexdigest(), retry_claim=retry_claim)
 
 
-def receive(payload, digest):
+def receive(payload, digest, *, retry_claim=None):
     if hashlib.sha256(payload).hexdigest() != digest:
         raise ValueError('SHA-256 divergente; transferência incompleta')
     m, _ = decode(payload)
@@ -219,11 +237,19 @@ def receive(payload, digest):
             if not re.fullmatch('[0-9a-f]{64}', token):
                 raise ValueError('Identificação da missão inválida')
             claim = ROOT/'mission-claim'
-            if claim.exists() and claim.read_text() == token:
+            previous = claim.read_text() if claim.exists() else None
+            if retry_claim is not None:
+                # Only the observer of a fresh AUTO edge can supply this local argument.
+                # Keep the old claim on disk throughout perception and handoff.
+                if (not current.get('id') or retry_claim != (previous, current['id'])):
+                    raise ValueError('A missão ou a ordem mudou durante a nova tentativa')
+            elif previous == token:
                 raise ValueError('Docking já acionado nesta execução da missão')
             atomic(claim, token.encode())
         atomic(path, payload)
-        record('recebida', id=m['id'], goal=m['goal'], approach_points=m.get('approach_points'), collection=m['collection'], sha256=digest, map_id=m.get('map_id'))
+        if m.get('kind') in ('docking', 'saida'):
+            atomic(ROOT/f"referencia-dock-{map_id(m['map_id'])}", m['id'].encode())
+        record('recebida', kind=m.get('kind', 'xy'), id=m['id'], goal=m['goal'], approach_points=m.get('approach_points'), collection=m['collection'], sha256=digest, map_id=m.get('map_id'))
         return status()
 
 
@@ -235,8 +261,26 @@ def cancel(job):
         (ROOT/(job+'.cancel')).touch()
 
 
+def resume_passage(job, stamp, raw):
+    with locked():
+        old = status()
+        leg = old.get('leg_index')
+        if (old.pop('state') != 'interrompida' or old.get('id') != job or old.get('kind') != 'saida'
+                or leg not in (0, 1) or (ROOT/(job+'.cancel')).exists()
+                or old.get('message') != f'Rover passou pelo plano de P{leg+1} fora da tolerância'):
+            raise ValueError('A ordem não está interrompida na passagem intermediária indicada')
+        if not -.1 <= time.time()-stamp < .55 or len(raw) != 4 or not all(map(math.isfinite, raw)):
+            raise ValueError('Sem pose inicial recente para a continuação')
+        old['resume'] = dict(leg=leg, pose=old['pose'], raw=raw, stamp=stamp)
+        old.pop('message')
+        record('recebida', **old)
+        return status()
+
+
 def worker():
     from executar_xy import navigate
+    from evidencias_docking import CAMERA_URL, EvidenciasDocking
+    evidence = EvidenciasDocking(ROOT / 'evidencias_docking', os.getenv('ROVER_DOCK_CAMERA_URL', CAMERA_URL))
     ROOT.mkdir(parents=True, exist_ok=True)
     with locked():
         old = status()
@@ -263,11 +307,17 @@ def worker():
             def update(**kw):
                 old.update(kw)
                 record('executando', **old)
-            result = navigate(m, points, (ROOT/(job+'.cancel')).exists, update)
-            record('concluída', **dict(old, **result))
+            result = navigate(m, points, (ROOT/(job+'.cancel')).exists, update,
+                              resume=old.pop('resume', None))
+            outcome = 'saída concluída' if m.get('kind') == 'saida' else 'concluída'
+            old.update(result)
         except Exception as exc:
-            record('interrompida', **dict(old, message=str(exc)))
+            outcome = 'interrompida'
+            old['message'] = str(exc)
             print(f'{job}: {exc}', file=sys.stderr, flush=True)
+        record(outcome, **old)
+        # Use this order's terminal event, independently of polling and subsequent orders.
+        evidence.observe(dict(old, state=outcome), 0)
 
 
 if __name__ == '__main__':

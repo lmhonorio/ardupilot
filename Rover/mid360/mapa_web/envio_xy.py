@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+import os
 import re
 from pathlib import Path
 import shlex
@@ -10,14 +11,17 @@ import threading
 import time
 import uuid
 
-from ordem_xy import ACTIVE, atomic, encode
+from ordem_xy import ACTIVE, atomic, docking_points, encode, station_geometry
 
 
 class Envio:
     def __init__(self, remote, folder):
+        from evidencias_docking import CAMERA_URL, EvidenciasDocking, sincronizar
         self.ssh = ['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=4',
                     '-o', 'ServerAliveInterval=3', '-o', 'ServerAliveCountMax=2', '--', remote]
         self.folder = Path(folder)
+        self.evidence = EvidenciasDocking(self.folder / 'evidencias_docking',
+                                         os.getenv('ROVER_DOCK_CAMERA_URL', CAMERA_URL))
         self.lock = threading.RLock()
         self.current = {}
         self.generation = 0
@@ -25,6 +29,8 @@ class Envio:
         self.last_seen = 0.
         self.stop = threading.Event()
         threading.Thread(target=self.monitor, daemon=True).start()
+        threading.Thread(target=sincronizar, args=(remote, self.evidence.folder, self.stop),
+                         name='copiar-fotos-docking', daemon=True).start()
 
     def monitor(self):
         while not self.stop.is_set():
@@ -32,14 +38,20 @@ class Envio:
             with self.lock:
                 generation = self.generation
             try:
+                # stat and cat the same inode: the executor atomically replaces status.json.
                 probe = ("test \"$(docker inspect -f '{{.State.Running}}' rover-docking-xy)\" = true"
-                         " && cat ~/rover_apriltag/docking-xy/status.json")
+                         " && exec 3< ~/rover_apriltag/docking-xy/status.json"
+                         " && modified=$(stat -Lc %Y /proc/self/fd/3)"
+                         " && echo $(( $(date +%s) - modified )) && cat <&3")
                 proc = subprocess.run(self.ssh + [probe],
                                       capture_output=True, timeout=7, check=True)
-                state = json.loads(proc.stdout)
+                age, payload = proc.stdout.split(b'\n', 1)
+                state = json.loads(payload)
+                state['report_age_s'] = int(age)
                 with self.lock:
                     if not self.transmitting and generation == self.generation:
                         self.current, self.last_seen = state, time.monotonic()
+                self.evidence.observe(state, int(age))
             except (OSError, ValueError, subprocess.SubprocessError):
                 pass
             self.stop.wait(1.5)
@@ -102,6 +114,9 @@ class Envio:
 
     def deliver(self, meta, points, track, save_map, *, archive_only=False):
         try:
+            if archive_only:
+                meta.update(station_geometry(meta))
+                meta['approach_points'] = docking_points(meta['goal'], meta.get('wall'))
             name = save_map(self.folder, points, meta.get('map_id') if archive_only else None)
             meta['map'] = name
             atomic(self.folder/(name+'.json'), json.dumps(dict(track, map_id=meta.get('map_id'), docking=meta)).encode())

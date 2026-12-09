@@ -55,6 +55,7 @@ services:
     ipc: host
     restart: unless-stopped
     environment:
+      ROVER_DOCK_CAMERA_URL: ${ROVER_DOCK_CAMERA_URL:-http://192.168.1.5/docker}
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-20}
       FASTDDS_BUILTIN_TRANSPORTS: UDPv4
       OPENBLAS_NUM_THREADS: '1'

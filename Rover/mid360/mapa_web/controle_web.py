@@ -10,7 +10,7 @@ import tempfile
 import threading
 import time
 from envio_xy import Envio
-from ordem_xy import ACTIVE
+from ordem_xy import ACTIVE, docking_points
 
 
 def waypoint_gps(goal, pose, geo):
@@ -74,7 +74,17 @@ class Navigation:
                 raise ValueError('Destino SSH inválido.')
             self.backup_dir = Path(getattr(args, 'pasta', Path.home()/'MapasRover')) / 'missoes'
             self.onboard = Envio(self.remote, self.backup_dir.parent)
-            self.reconnect_if_closed()
+            self.supervisor = threading.Thread(target=self.supervise, name='mapscan-telemetria', daemon=True)
+            self.supervisor.start()
+
+    def supervise(self):
+        while not self.closed.is_set():
+            try:
+                self.reconnect_if_closed()
+            except OSError as exc:
+                with self.lock:
+                    self.message = f'Telemetria SSH indisponível: {exc}'
+            self.closed.wait(1.)
 
     def reconnect_if_closed(self):
         with self.lock:
@@ -155,6 +165,11 @@ class Navigation:
         if not isinstance(selected, list) or len(selected) != 2 or not all(
                 type(v) in (int, float) and math.isfinite(v) for v in selected):
             raise ValueError('Ponto de recarga X,Y inválido.')
+        wall = self.live.dock_walls.get(key)
+        if wall is None and overlay and overlay.get('id') == key and overlay.get('collection') == collection:
+            wall = overlay.get('wall')
+        if wall:
+            selected = docking_points(None if source == 'apriltag' else selected, wall)[-1]
         if gps is None:
             reason = self.gps_wait_reason()
             if reason:
@@ -233,9 +248,12 @@ class Navigation:
     def run(self):
         last_ping = 0.
         buffer = b''
+        last_response = time.monotonic()
         try:
             while not self.closed.is_set() and self.process.poll() is None:
                 now = time.monotonic()
+                if now - last_response > 12.:
+                    break
                 if now - last_ping >= .5:
                     with self.lock:
                         self.process.stdin.write((json.dumps(['ping', now])+'\n').encode())
@@ -246,6 +264,7 @@ class Navigation:
                     if not block:
                         break
                     end = time.monotonic()
+                    last_response = end
                     lines = (buffer + block).split(b'\n')
                     buffer = lines.pop()
                     with self.lock:
@@ -260,14 +279,20 @@ class Navigation:
                             elif line.startswith(b'GUIDED '):
                                 self.guided_wait = line[7:].decode()
                                 self.ready = not self.guided_wait
+        except (OSError, ValueError):
+            pass  # The supervisor reconnects after the worker exits.
         finally:
             with self.lock:
+                self.clock = None
+                self.geo = {}
                 self.ready=False;self.message='Conexão de navegação encerrada'
 
     def close(self):
         self.closed.set()
         if self.onboard:
             self.onboard.stop.set()
+        if hasattr(self, 'supervisor'):
+            self.supervisor.join()
         if self.process:
             self.worker.join(2)
             self.process.stdin.close()

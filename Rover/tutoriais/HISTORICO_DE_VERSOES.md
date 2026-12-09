@@ -1,5 +1,28 @@
 # Histórico de versões do rover
 
+## 09/12/2026 · Entrada, saída e retomada do docking pelo QGroundControl
+
+**Commit** `feat(rover): controla entrada, saída e retomada do docking pelo QGroundControl`
+
+**Revisão de base** `6afa88f9c0` na branch `roverCitenel`.
+
+### Operação desta versão
+
+- **Entrada pelo eixo da estação.** A Raspberry identifica o mapa pelo AprilTag e usa o FAST-LIO para conduzir o rover em GUIDED. O destino fica no eixo perpendicular à parede do fundo. P2 e P1 ficam a 2 m e 1 m do destino. Se o rover já passou pela transversal de P2, a entrada começa por P1. Para confirmar a chegada, o executor verifica posição e rumo antes e depois de HOLD. Os limites de 2 cm e 2° se aplicam à estimativa no mapa. [Trajetória e critério de parada](mid360/MAPA_WEB.md)
+- **Repetição da missão.** Na missão simples com HOME e `Guided enable`, uma tentativa interrompida deixava o item marcado como atendido mesmo depois de o operador reiniciar a missão. Agora, com o rover fora da estação, uma nova transição observada de HOLD para AUTO permite repetir a identificação e a entrada. O gerenciador conserva o registro anterior durante a percepção e confere a identidade da ordem ao entregar a próxima. Reconectar em AUTO ou receber novamente o mesmo item mantém a proteção contra repetição. [Gerenciador da missão](../mid360/mapa_web/missao_tag.py)
+- **Saída e ensaios em ciclo.** Se a estação for reconhecida com o rover no ponto de recarga, a transição para AUTO aciona a saída em ré por P1 e P2 até 1 m além de P2, onde a Cube confirma HOLD. O plano simples solicita uma entrada. Para ensaios repetidos, o tutorial documenta os itens adicionais de espera e salto e como o gerenciador usa o contador de repetições da Cube. [Saída e ciclo de missão](mid360/MAPA_WEB.md)
+- **MapScan e evidências.** O operador pode abrir um mapa salvo, localizar o rover nele e limpar o percurso exibido. O MapScan supervisiona a conexão e a atualidade dos dados. A Raspberry tenta obter uma foto da câmera da estação ao término de cada entrada, identifica o JPEG pela ordem e distingue as interrupções no nome do arquivo. O PC sincroniza as fotos disponíveis. [Mapa salvo](../mid360/mapa_web/mapa_salvo.py) · [Captura e sincronização](../mid360/mapa_web/evidencias_docking.py)
+
+### Verificação e estágio
+
+| Ambiente | Resultado |
+| --- | --- |
+| PC com ROS 2 Jazzy | 89 testes aprovados antes do commit. Foram 71 de mapa, navegação e docking, 14 de AprilTag/MJPEG e 4 de integração AprilTag. |
+| Raspberry do rover | 5 testes dirigidos aprovados no contêiner. O gerenciador atualizado iniciou com a Cube em MANUAL e o nó ROS foi confirmado. |
+| Rover físico | Antes da correção, o QGroundControl registrou o item 1 ativo em AUTO e a Raspberry o reconheceu como já atendido. A ordem anterior terminou por mudança para MANUAL, com erro estimado de 3,5 mm e 1,21°. A retomada com movimento e a precisão no piso seguem pendentes de ensaio. |
+
+O uso de um filtro global para combinar GPS e FAST-LIO durante toda a missão permanece em discussão.
+
 ## 03/12/2026 · Docking em três etapas e seleção do melhor GPS no MAVROS
 
 **Commit** `feat(rover): alinha o docking em três etapas e seleciona o melhor GPS`

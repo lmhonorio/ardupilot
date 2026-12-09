@@ -13,7 +13,7 @@ import numpy as np
 import yaml
 from scipy.spatial.transform import Rotation
 
-from destino_apriltag import localizar, medir, ponto_de_parada, synchronized_scan
+from destino_apriltag import localizar, medir, synchronized_scan
 from docking_apriltag.config import load
 from envio_xy import Envio
 from parede_dock import calibrar_parede, face_overlay
@@ -40,7 +40,7 @@ class DestinoAprilTag(unittest.TestCase):
                                         np.array(self.camera['K']),None)[0].reshape(4,2)
         self.center = np.array([2., .28, .1])
 
-    def test_plano_montagem_invertida_e_recuo_no_segmento(self):
+    def test_plano_montagem_invertida(self):
         pose = [3., -4., .1, 0.]
         yaw = .21
         imu = Rotation.from_euler('xyz', [.12,-.14,.71])
@@ -56,11 +56,6 @@ class DestinoAprilTag(unittest.TestCase):
         np.testing.assert_allclose(patch_points, xyz, atol=1e-5)
         expected_corners=np.array([[2,.36,.18],[2,.20,.18],[2,.20,.02],[2,.36,.02]])
         np.testing.assert_allclose(outline, expected_corners @ rotation.T + pose[:3], atol=1e-6)
-        goal = ponto_de_parada(pose, measured)
-        self.assertAlmostEqual(math.dist(goal,expected[:2]), .5)
-        self.assertAlmostEqual(math.dist(goal,pose[:2])+.5, math.dist(expected[:2],pose[:2]))
-        with self.assertRaisesRegex(ValueError,'menos de 50'):
-            ponto_de_parada(pose, [3.3,-4.,7.])
 
     def test_quatro_cantos_com_lidar_esparso_apenas_para_previa(self):
         pose = [0.,0.,0.,0.]
@@ -176,7 +171,8 @@ class DestinoAprilTag(unittest.TestCase):
                 tag, overlay=localizar(profile,live,None,live.collection)
             self.assertEqual(tag['id'],0)
             np.testing.assert_allclose(tag['center'], self.center, atol=.008)
-            goal=ponto_de_parada(live.pose,tag['center'])
+            goal=ordem_xy.docking_points(None, overlay['wall'])[-1]
+            self.assertAlmostEqual(math.dist(goal, tag['center'][:2]), .5)
             with patch.object(threading.Thread,'start'):
                 client=Envio('rover@teste',root)
             client.last_seen=time.monotonic()

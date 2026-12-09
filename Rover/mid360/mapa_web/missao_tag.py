@@ -1,4 +1,4 @@
-"""Docking embarcado pelo item final Guided enable ou NAV_SCRIPT_TIME 42."""
+"""Docking embarcado por item de missão, com suporte ao ciclo de ensaio do QGC."""
 import contextlib
 import hashlib
 import json
@@ -15,9 +15,14 @@ import ordem_xy as orders
 
 
 def marker(plan, *, legacy_home=False):
-    if not plan or not plan.waypoints or plan.current_seq != len(plan.waypoints)-1:
+    from ciclo_dock import cycle_plan
+    if not plan or not plan.waypoints:
         return None
-    wp = plan.waypoints[-1]
+    cycle = cycle_plan(plan)
+    expected = cycle.entry if cycle else len(plan.waypoints)-1
+    if plan.current_seq != expected:
+        return None
+    wp = plan.waypoints[expected]
     if wp.command == 92 and wp.param1 == 1:
         key = None  # Guided enable has no station ID; identify it from the camera.
     elif (wp.command == 42702 and wp.param1 == 42 and wp.param2 == 0 and
@@ -25,14 +30,17 @@ def marker(plan, *, legacy_home=False):
         key = orders.map_id(int(wp.param3))
     else:
         return None
+    return key, plan_token(plan, legacy_home=legacy_home)
+
+
+def plan_token(plan, *, legacy_home=False):
     items = [[w.command, w.frame, w.param1,w.param2,w.param3,w.param4,w.x_lat,w.y_long,w.z_alt]
              for w in plan.waypoints]
     # ArduRover exposes HOME at seq=0. Updating HOME during docking must not
     # make the same final mission item look like a new mission.
     if len(items) > 1 and not legacy_home:
         items[0] = items[0][:6]
-    token = hashlib.sha256(json.dumps(items).encode()).hexdigest()
-    return key, token
+    return hashlib.sha256(json.dumps(items).encode()).hexdigest()
 
 
 def matches_handoff(plan, meta):
@@ -233,10 +241,7 @@ def observe(node, expected, still_active, config):
 
 def main(check_id=None, config_path='/config/docking_apriltag.yaml'):
     from docking_apriltag.config import load
-    from docking_apriltag.entrar import stamp
     from executar_xy import domain
-    from mavros_msgs.msg import State
-    from rclpy.qos import qos_profile_sensor_data
     config = load(config_path)
     with domain('observar_comando_dock', int(os.getenv('ROS_DOMAIN_ID',20))) as node:
         if check_id is not None:
@@ -246,44 +251,149 @@ def main(check_id=None, config_path='/config/docking_apriltag.yaml'):
             report = navigate(meta,reference,lambda: False,lambda **kw: None,passive=True)
             print(json.dumps(dict(tag=check_id,goal=meta['goal'],**report)), flush=True)
             return
-        feed = MissionFeed(node)
-        state = None
-        def heartbeat(msg):
-            nonlocal state
+        from mavros_msgs.srv import SetMode
+        from saida_dock import AutoEdge, Monitor
+        with domain('reconhecer_saida_dock', 21) as lidar:
+            _manage(node, MissionFeed(node), Monitor(lidar), AutoEdge(),
+                    node.create_client(SetMode, '/mavros/set_mode'), config)
+
+
+def _manage(node, feed, monitor, edge, mode_client, config):
+    from docking_apriltag.entrar import stamp
+    from mavros_msgs.msg import State
+    from rclpy.qos import qos_profile_sensor_data
+    from mavros_msgs.srv import SetMode
+    from saida_dock import handoff
+    from ciclo_dock import CycleControl, cycle_plan
+    state = None
+    state_lock = threading.Lock()
+    def request(mode):
+        if not mode_client.service_is_ready():
+            raise ValueError('Serviço de modo do MAVROS indisponível')
+        return mode_client.call_async(SetMode.Request(custom_mode=mode))
+    def heartbeat(msg):
+        nonlocal state
+        fresh = msg.connected and -.05 <= time.time()-stamp(msg) < 2.
+        with state_lock:
+            edge.update(msg.mode, msg.armed, fresh, time.monotonic())
             state = msg
-        node.create_subscription(State,'/mavros/state',heartbeat,qos_profile_sensor_data)
-        def auto():
+    node.create_subscription(State,'/mavros/state',heartbeat,qos_profile_sensor_data)
+    def read_state():
+        with state_lock:
             msg = state
-            return msg and msg.connected and msg.armed and msg.mode=='AUTO' and -.05<=time.time()-stamp(msg)<2
-        while True:
-            time.sleep(.4)
-            if not auto():
+            mode = (msg.mode if msg and msg.connected and msg.armed
+                    and -.05 <= time.time()-stamp(msg) < 2 else None)
+            return mode, edge.changes
+
+    consumed = exit_job = retry_from = reported_wait = None
+    recognized = ()
+    while True:
+        time.sleep(.20)
+        if exit_job is not None:
+            job, generation = exit_job
+            observed_state = read_state()
+            current = orders.status()
+            if current.get('id') != job or current['state'] not in orders.ACTIVE:
+                if (current.get('id') == job and current['state'] == 'interrompida'
+                        and read_state() == ('GUIDED', generation)):
+                    try:
+                        request('HOLD')
+                    except ValueError as exc:
+                        node.get_logger().warning(str(exc))
+                exit_job = None
+            elif current.get('checking_final_hold') and observed_state == ('HOLD', generation+1):
+                continue  # The worker is measuring the settled pose after its HOLD request.
+            elif observed_state != ('GUIDED', generation):
+                try:
+                    orders.cancel(job)
+                except ValueError:
+                    pass  # worker already recorded the terminal state
+                exit_job = None
+            else:
                 continue
-            plan = feed.refresh()
-            if not plan:
+        try:
+            refs = monitor.refresh()
+        except (ValueError, OSError) as exc:
+            node.get_logger().warning(f'Reconhecimento da estação: {exc}', throttle_duration_sec=5.)
+            refs = []
+        present = tuple(ref.meta['map_id'] for ref in refs)
+        if present != recognized:
+            recognized = present
+            if present:
+                node.get_logger().info(f'FAST-LIO confirma o rover no ponto de recarga: {present}')
+        initial = read_state()
+        if initial[0] != 'AUTO':
+            continue
+        if edge.pending and edge.ready_since is not None:
+            if refs:
+                consumed = edge.epoch
+                edge.pending = False
+                try:
+                    generation = edge.changes
+                    result = handoff(refs, node, request, read_state, generation)
+                    exit_job = result['id'], generation+1
+                    node.get_logger().info(f"Saída em ré entregue: estação {result['map_id']}")
+                except (RuntimeError, ValueError, OSError) as exc:
+                    node.get_logger().warning(str(exc))
                 continue
-            item = marker(plan)
-            claim = orders.ROOT/'mission-claim'
-            if not item:
-                if plan.current_seq < len(plan.waypoints)-1:
-                    with orders.locked():
+            if time.monotonic()-edge.ready_since < 1.5:
+                continue
+            edge.pending = False
+            current = orders.status()
+            retry_from = ((initial, current.get('id'))
+                          if current['state'] not in orders.ACTIVE else None)
+        if consumed == edge.epoch:
+            continue
+        plan = feed.refresh()
+        if not plan:
+            continue
+        item = marker(plan)
+        claim = orders.ROOT/'mission-claim'
+        if not item:
+            # Sequence zero is HOME, including in the HOME + GuidedEnable plan.
+            if 0 < plan.current_seq < len(plan.waypoints)-1:
+                with orders.locked():
+                    if orders.status()['state'] not in orders.ACTIVE:
                         claim.unlink(missing_ok=True)
-                continue
-            key, token = item
-            if claim.exists():
-                previous = claim.read_text()
-                if previous == token or previous == marker(plan, legacy_home=True)[1]:
+            continue
+        key, token = item
+        cycle = cycle_plan(plan)
+        retry_claim = None
+        if claim.exists():
+            previous = claim.read_text()
+            if previous == token or previous == marker(plan, legacy_home=True)[1]:
+                current = orders.status()
+                if (not current.get('id') or current['state'] in orders.ACTIVE
+                        or retry_from != (initial, current['id'])):
+                    wait = (initial, token, current.get('id'))
+                    if reported_wait != wait and current['state'] not in orders.ACTIVE:
+                        node.get_logger().info('Item de docking já atendido. Para repetir fora da '
+                                               'estação, selecione HOLD e depois AUTO.')
+                        reported_wait = wait
                     continue
-            def active():
-                return auto() and marker(feed.refresh())==item
-            try:
-                seen = observe(node,key,active,config)
-                if active():
-                    orders.activate_saved(dict(seen,mission_token=token))
-                    node.get_logger().info(f"Docking da missão entregue: mapa {seen['map_id']}")
-            except (ValueError, OSError) as exc:
-                node.get_logger().warning(str(exc))
-                time.sleep(3)
+                retry_claim = (previous, current['id'])
+        def active():
+            return read_state() == initial and marker(feed.refresh()) == item
+        controller = None
+        try:
+            if cycle:
+                controller = CycleControl(node, feed, monitor, request, read_state, token, cycle)
+                controller.check_resume(initial)
+            seen = observe(node,key,active,config)
+            if active():
+                job = orders.activate_saved(dict(seen,mission_token=token), retry_claim=retry_claim)
+                retry_from = None
+                node.get_logger().info(f"Docking da missão entregue: mapa {seen['map_id']}")
+                if controller:
+                    controller.run(job['id'], seen['map_id'], initial[1])
+        except (RuntimeError, ValueError, OSError) as exc:
+            node.get_logger().warning(str(exc))
+            if controller:
+                consumed = edge.epoch
+            time.sleep(3)
+        finally:
+            if controller:
+                controller.close()
 
 
 if __name__ == '__main__':
