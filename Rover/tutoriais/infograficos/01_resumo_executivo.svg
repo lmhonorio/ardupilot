@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" font-family="Helvetica, Arial, 'Liberation Sans', FreeSans, sans-serif">
+  <rect width="1600" height="900" fill="#F3F5F9"/>
+  <rect width="1600" height="124" fill="#0B2545"/>
+  <rect y="124" width="1600" height="5" fill="#F4A259"/>
+  <text x="60" y="66" font-size="40" font-weight="bold" fill="#FFFFFF">Arquitetura do rover: panorama executivo</text>
+  <text x="60" y="102" font-size="20" fill="#A9C4E0">Síntese da documentação de tutoriais, sem parâmetros de configuração</text>
+
+  <!-- Cards de status -->
+  <g>
+    <rect x="60" y="164" width="347" height="200" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="60" y="164" width="347" height="6" rx="3" fill="#1E8E5A"/>
+    <text x="84" y="214" font-size="23" font-weight="bold" fill="#0B2545">Simulação</text>
+    <rect x="84" y="232" width="92" height="28" rx="14" fill="#1E8E5A"/>
+    <text x="130" y="251" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Madura</text>
+    <text x="84" y="291" font-size="17" fill="#34495E">Gazebo, ArduRover SITL e</text>
+    <text x="84" y="315" font-size="17" fill="#34495E">Mission Manager cobrem missão,</text>
+    <text x="84" y="339" font-size="17" fill="#34495E">docking e saída.</text>
+  </g>
+  <g>
+    <rect x="437" y="164" width="347" height="200" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="437" y="164" width="347" height="6" rx="3" fill="#E3A11B"/>
+    <text x="461" y="214" font-size="23" font-weight="bold" fill="#0B2545">Bancada híbrida</text>
+    <rect x="461" y="232" width="124" height="28" rx="14" fill="#E3A11B"/>
+    <text x="523" y="251" font-size="14" font-weight="bold" fill="#1B1B1B" text-anchor="middle">Em andamento</text>
+    <text x="461" y="291" font-size="17" fill="#34495E">A Raspberry Pi executa o companion</text>
+    <text x="461" y="315" font-size="17" fill="#34495E">e a percepção. O autopiloto fica</text>
+    <text x="461" y="339" font-size="17" fill="#34495E">no rover.</text>
+  </g>
+  <g>
+    <rect x="814" y="164" width="347" height="200" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="814" y="164" width="347" height="6" rx="3" fill="#C0392B"/>
+    <text x="838" y="214" font-size="23" font-weight="bold" fill="#0B2545">Docking no rover real</text>
+    <rect x="838" y="232" width="124" height="28" rx="14" fill="#C0392B"/>
+    <text x="900" y="251" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Não validado</text>
+    <text x="838" y="291" font-size="17" fill="#34495E">A trilha AprilTag aguarda calibração,</text>
+    <text x="838" y="315" font-size="17" fill="#34495E">rádio e chave. O docking físico</text>
+    <text x="838" y="339" font-size="17" fill="#34495E">não foi testado.</text>
+  </g>
+  <g>
+    <rect x="1191" y="164" width="347" height="200" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="1191" y="164" width="347" height="6" rx="3" fill="#D9622B"/>
+    <text x="1215" y="214" font-size="23" font-weight="bold" fill="#0B2545">Evitação de obstáculos</text>
+    <rect x="1215" y="232" width="124" height="28" rx="14" fill="#D9622B"/>
+    <text x="1277" y="251" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Experimental</text>
+    <text x="1215" y="291" font-size="17" fill="#34495E">Arquivos instaláveis, mas o desvio</text>
+    <text x="1215" y="315" font-size="17" fill="#34495E">não está habilitado nem validado</text>
+    <text x="1215" y="339" font-size="17" fill="#34495E">em automático.</text>
+  </g>
+
+  <!-- Pontos fortes e riscos -->
+  <rect x="60" y="390" width="724" height="370" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+  <text x="90" y="432" font-size="26" font-weight="bold" fill="#0B2545">Pontos fortes</text>
+  <circle cx="92" cy="473" r="6" fill="#1E8E5A"/>
+  <text x="112" y="480" font-size="19" fill="#1F2D3D">Um único comandante MAVLink: o Mission Manager</text>
+  <circle cx="92" cy="523" r="6" fill="#1E8E5A"/>
+  <text x="112" y="530" font-size="19" fill="#1F2D3D">Três trilhas de docking com validação separada</text>
+  <circle cx="92" cy="573" r="6" fill="#1E8E5A"/>
+  <text x="112" y="580" font-size="19" fill="#1F2D3D">Interlock DOCK_LOCK impede o modo automático em manobras</text>
+  <circle cx="92" cy="623" r="6" fill="#1E8E5A"/>
+  <text x="112" y="630" font-size="19" fill="#1F2D3D">Estados e falhas documentados, com reconciliação explícita</text>
+  <circle cx="92" cy="673" r="6" fill="#1E8E5A"/>
+  <text x="112" y="680" font-size="19" fill="#1F2D3D">Ciclo completo de missão já exercitado em simulação</text>
+
+  <rect x="816" y="390" width="724" height="370" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+  <text x="846" y="432" font-size="26" font-weight="bold" fill="#0B2545">Riscos em aberto</text>
+  <circle cx="848" cy="473" r="6" fill="#C0392B"/>
+  <text x="868" y="480" font-size="19" fill="#1F2D3D">Docking físico no rover real ainda não validado</text>
+  <circle cx="848" cy="523" r="6" fill="#C0392B"/>
+  <text x="868" y="530" font-size="19" fill="#1F2D3D">SLAM validado só em teste estático, sem fechamento de loop</text>
+  <circle cx="848" cy="573" r="6" fill="#C0392B"/>
+  <text x="868" y="580" font-size="19" fill="#1F2D3D">MQTT e RTSP sem autenticação; VPN apenas proposta</text>
+  <circle cx="848" cy="623" r="6" fill="#C0392B"/>
+  <text x="868" y="630" font-size="19" fill="#1F2D3D">Documentos divergentes em endereços e distâncias de docking</text>
+  <circle cx="848" cy="673" r="6" fill="#C0392B"/>
+  <text x="868" y="680" font-size="19" fill="#1F2D3D">Documentação ROS Noetic convive com a stack ROS 2 Jazzy</text>
+
+  <!-- Mensagem central -->
+  <rect x="60" y="780" width="1480" height="60" rx="12" fill="#0B2545"/>
+  <text x="800" y="817" font-size="20" fill="#FFFFFF" text-anchor="middle">A simulação já cobre o ciclo de missão. O próximo salto é levar docking e percepção ao rover físico, com validação.</text>
+
+  <line x1="60" y1="858" x2="1540" y2="858" stroke="#C9D2DF" stroke-width="1"/>
+  <text x="60" y="882" font-size="14" fill="#5B6B7F">Arquitetura do rover · síntese da documentação de tutoriais</text>
+  <text x="1540" y="882" font-size="14" fill="#5B6B7F" text-anchor="end">1 / 10</text>
+</svg>

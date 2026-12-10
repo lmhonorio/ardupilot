@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" font-family="Helvetica, Arial, 'Liberation Sans', FreeSans, sans-serif">
+  <rect width="1600" height="900" fill="#F3F5F9"/>
+  <rect width="1600" height="124" fill="#0B2545"/>
+  <rect y="124" width="1600" height="5" fill="#F4A259"/>
+  <text x="60" y="66" font-size="40" font-weight="bold" fill="#FFFFFF">Docking: três trilhas com validação separada</text>
+  <text x="60" y="102" font-size="20" fill="#A9C4E0">Cada trilha tem escopo e ambiente próprios; nenhuma está validada no rover físico</text>
+
+  <!-- Trilha AprilTag -->
+  <g>
+    <rect x="60" y="170" width="460" height="540" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="60" y="170" width="460" height="6" rx="3" fill="#C0392B"/>
+    <text x="84" y="214" font-size="24" font-weight="bold" fill="#0B2545">Trilha AprilTag</text>
+    <rect x="84" y="232" width="200" height="30" rx="15" fill="#C0392B"/>
+    <text x="184" y="252" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Não validado no rover</text>
+    <text x="84" y="290" font-size="17" font-weight="bold" fill="#0B2545">Como funciona</text>
+    <g font-size="17" fill="#34495E">
+      <text x="84" y="316">Identifica o mapa a partir de AprilTags</text>
+      <text x="84" y="340">fixadas na estação. Exige LiDAR;</text>
+      <text x="84" y="364">a visão tem peso limitado na decisão.</text>
+    </g>
+    <text x="84" y="408" font-size="17" font-weight="bold" fill="#0B2545">Estado atual</text>
+    <g font-size="17" fill="#34495E">
+      <text x="84" y="434">Detecção e MAVROS funcionando.</text>
+      <text x="84" y="458">Pendentes: calibração de acelerômetro e</text>
+      <text x="84" y="482">bússola, rádio e chave.</text>
+      <text x="84" y="506">Docking físico ainda não testado.</text>
+    </g>
+    <text x="84" y="548" font-size="17" font-weight="bold" fill="#0B2545">Ressalva</text>
+    <g font-size="17" fill="#34495E">
+      <text x="84" y="574">A área de entrada declarada diverge da</text>
+      <text x="84" y="598">proteção indicada no próprio documento.</text>
+    </g>
+  </g>
+
+  <!-- Trilha LiDAR 3D -->
+  <g>
+    <rect x="570" y="170" width="460" height="540" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="570" y="170" width="460" height="6" rx="3" fill="#E3A11B"/>
+    <text x="594" y="214" font-size="24" font-weight="bold" fill="#0B2545">Trilha LiDAR 3D</text>
+    <rect x="594" y="232" width="150" height="30" rx="15" fill="#E3A11B"/>
+    <text x="669" y="252" font-size="14" font-weight="bold" fill="#1B1B1B" text-anchor="middle">Só em simulação</text>
+    <text x="594" y="290" font-size="17" font-weight="bold" fill="#0B2545">Como funciona</text>
+    <g font-size="17" fill="#34495E">
+      <text x="594" y="316">Rotinas de entrada e saída que usam o</text>
+      <text x="594" y="340">LiDAR para verificar a geometria.</text>
+      <text x="594" y="364">Sem câmera e sem QR.</text>
+    </g>
+    <text x="594" y="408" font-size="17" font-weight="bold" fill="#0B2545">Estado atual</text>
+    <g font-size="17" fill="#34495E">
+      <text x="594" y="434">Experimental em Gazebo e SITL, com</text>
+      <text x="594" y="458">verificações de entrada e de saída.</text>
+      <text x="594" y="482">Entrada e saída em movimento não</text>
+      <text x="594" y="506">foram validadas.</text>
+    </g>
+    <text x="594" y="548" font-size="17" font-weight="bold" fill="#0B2545">Ressalva</text>
+    <g font-size="17" fill="#34495E">
+      <text x="594" y="574">Não há validação no rover físico.</text>
+    </g>
+  </g>
+
+  <!-- Trilha QR -->
+  <g>
+    <rect x="1080" y="170" width="460" height="540" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="1080" y="170" width="460" height="6" rx="3" fill="#E3A11B"/>
+    <text x="1104" y="214" font-size="24" font-weight="bold" fill="#0B2545">Trilha QR</text>
+    <rect x="1104" y="232" width="150" height="30" rx="15" fill="#E3A11B"/>
+    <text x="1179" y="252" font-size="14" font-weight="bold" fill="#1B1B1B" text-anchor="middle">Só em simulação</text>
+    <text x="1104" y="290" font-size="17" font-weight="bold" fill="#0B2545">Como funciona</text>
+    <g font-size="17" fill="#34495E">
+      <text x="1104" y="316">Teste visual de entrada por QR, em</text>
+      <text x="1104" y="340">Gazebo Classic e SITL isolado.</text>
+    </g>
+    <text x="1104" y="408" font-size="17" font-weight="bold" fill="#0B2545">Estado atual</text>
+    <g font-size="17" fill="#34495E">
+      <text x="1104" y="434">Erro baixo e repetível na geometria</text>
+      <text x="1104" y="458">simulada.</text>
+      <text x="1104" y="482">Não há validação no rover físico.</text>
+    </g>
+    <text x="1104" y="548" font-size="17" font-weight="bold" fill="#0B2545">Ressalva</text>
+    <g font-size="17" fill="#34495E">
+      <text x="1104" y="574">Válido só para a geometria simulada.</text>
+      <text x="1104" y="598">Não se aplica ao rover sem nova validação.</text>
+    </g>
+  </g>
+
+  <rect x="60" y="730" width="1480" height="72" rx="12" fill="#0B2545"/>
+  <text x="800" y="773" font-size="19" fill="#FFFFFF" text-anchor="middle">Docking físico via QGC e Guided: confirmação por LiDAR, com executor baseado no FAST-LIO e estado em arquivo de status.</text>
+
+  <line x1="60" y1="858" x2="1540" y2="858" stroke="#C9D2DF" stroke-width="1"/>
+  <text x="60" y="882" font-size="14" fill="#5B6B7F">Arquitetura do rover · síntese da documentação de tutoriais</text>
+  <text x="1540" y="882" font-size="14" fill="#5B6B7F" text-anchor="end">7 / 10</text>
+</svg>

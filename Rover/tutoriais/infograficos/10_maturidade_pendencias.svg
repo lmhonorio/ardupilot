@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" font-family="Helvetica, Arial, 'Liberation Sans', FreeSans, sans-serif">
+  <rect width="1600" height="900" fill="#F3F5F9"/>
+  <rect width="1600" height="124" fill="#0B2545"/>
+  <rect y="124" width="1600" height="5" fill="#F4A259"/>
+  <text x="60" y="66" font-size="40" font-weight="bold" fill="#FFFFFF">Maturidade, pendências e próximos passos</text>
+  <text x="60" y="102" font-size="20" fill="#A9C4E0">Estado de cada frente e o que falta para avançar ao rover real</text>
+
+  <!-- Cabeçalho -->
+  <rect x="60" y="170" width="1480" height="40" fill="#0B2545"/>
+  <text x="84" y="196" font-size="17" font-weight="bold" fill="#FFFFFF">Frente</text>
+  <text x="516" y="196" font-size="17" font-weight="bold" fill="#FFFFFF">Situação</text>
+  <text x="800" y="196" font-size="17" font-weight="bold" fill="#FFFFFF">Próximo passo</text>
+
+  <!-- Linhas -->
+  <rect x="60" y="210" width="1480" height="56" fill="#FFFFFF"/>
+  <rect x="60" y="266" width="1480" height="56" fill="#EEF2F7"/>
+  <rect x="60" y="322" width="1480" height="56" fill="#FFFFFF"/>
+  <rect x="60" y="378" width="1480" height="56" fill="#EEF2F7"/>
+  <rect x="60" y="434" width="1480" height="56" fill="#FFFFFF"/>
+  <rect x="60" y="490" width="1480" height="56" fill="#EEF2F7"/>
+  <rect x="60" y="546" width="1480" height="56" fill="#FFFFFF"/>
+  <rect x="60" y="602" width="1480" height="56" fill="#EEF2F7"/>
+  <rect x="60" y="658" width="1480" height="56" fill="#FFFFFF"/>
+  <rect x="60" y="714" width="1480" height="56" fill="#EEF2F7"/>
+
+  <g font-size="17" font-weight="bold" fill="#0B2545">
+    <text x="84" y="244">Simulação completa: missão, docking e saída</text>
+    <text x="84" y="300">Bancada híbrida (companion na Raspberry)</text>
+    <text x="84" y="356">Perfil do rover real</text>
+    <text x="84" y="412">Docking por AprilTag</text>
+    <text x="84" y="468">Docking por LiDAR 3D e por QR</text>
+    <text x="84" y="524">Percepção e SLAM (FAST-LIO)</text>
+    <text x="84" y="580">Evitação de obstáculos (OLH-E)</text>
+    <text x="84" y="636">Ajuste de missão</text>
+    <text x="84" y="692">Rede e serviços: MQTT, RTSP e VPN</text>
+    <text x="84" y="748">Documentação técnica</text>
+  </g>
+
+  <rect x="516" y="223" width="100" height="30" rx="15" fill="#1E8E5A"/>
+  <text x="566" y="243" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Madura</text>
+  <rect x="516" y="279" width="130" height="30" rx="15" fill="#E3A11B"/>
+  <text x="581" y="299" font-size="14" font-weight="bold" fill="#1B1B1B" text-anchor="middle">Em andamento</text>
+  <rect x="516" y="335" width="116" height="30" rx="15" fill="#C0392B"/>
+  <text x="574" y="355" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Bloqueado</text>
+  <rect x="516" y="391" width="130" height="30" rx="15" fill="#C0392B"/>
+  <text x="581" y="411" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Não validado</text>
+  <rect x="516" y="447" width="160" height="30" rx="15" fill="#E3A11B"/>
+  <text x="596" y="467" font-size="14" font-weight="bold" fill="#1B1B1B" text-anchor="middle">Só em simulação</text>
+  <rect x="516" y="503" width="140" height="30" rx="15" fill="#2E6DA4"/>
+  <text x="586" y="523" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Teste estático</text>
+  <rect x="516" y="559" width="130" height="30" rx="15" fill="#D9622B"/>
+  <text x="581" y="579" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Experimental</text>
+  <rect x="516" y="615" width="130" height="30" rx="15" fill="#D9622B"/>
+  <text x="581" y="635" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Experimental</text>
+  <rect x="516" y="671" width="170" height="30" rx="15" fill="#C0392B"/>
+  <text x="601" y="691" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Sem autenticação</text>
+  <rect x="516" y="727" width="120" height="30" rx="15" fill="#E3A11B"/>
+  <text x="576" y="747" font-size="14" font-weight="bold" fill="#1B1B1B" text-anchor="middle">Divergente</text>
+
+  <g font-size="17" fill="#1F2D3D">
+    <text x="800" y="244">Manter como regressão antes de cada alteração no rover</text>
+    <text x="800" y="300">Concluir a integração entre o PC e a Raspberry</text>
+    <text x="800" y="356">Confirmar a configuração de hardware antes de qualquer execução</text>
+    <text x="800" y="412">Concluir calibrações, rádio e chave; testar parado e em movimento</text>
+    <text x="800" y="468">Levar a entrada e a saída à bancada física, primeiro em teste estático</text>
+    <text x="800" y="524">Validar em movimento e avaliar fechamento de loop</text>
+    <text x="800" y="580">Testar colisão e retomada antes de habilitar em modo automático</text>
+    <text x="800" y="636">Manter restrito a SITL até revisão de segurança</text>
+    <text x="800" y="692">Definir autenticação, TLS e VPN antes de uso fora do laboratório</text>
+    <text x="800" y="748">Unificar endereços e distâncias; marcar material Noetic como legado</text>
+  </g>
+
+  <line x1="60" y1="858" x2="1540" y2="858" stroke="#C9D2DF" stroke-width="1"/>
+  <text x="60" y="882" font-size="14" fill="#5B6B7F">Arquitetura do rover · síntese da documentação de tutoriais</text>
+  <text x="1540" y="882" font-size="14" fill="#5B6B7F" text-anchor="end">10 / 10</text>
+</svg>

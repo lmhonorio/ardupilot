@@ -172,7 +172,8 @@ class DestinoAprilTag(unittest.TestCase):
             self.assertEqual(tag['id'],0)
             np.testing.assert_allclose(tag['center'], self.center, atol=.008)
             goal=ordem_xy.docking_points(None, overlay['wall'])[-1]
-            self.assertAlmostEqual(math.dist(goal, tag['center'][:2]), .5)
+            self.assertAlmostEqual(math.dist(goal, tag['center'][:2]), .3)
+            self.assertEqual(tag['standoff_m'], .3)
             with patch.object(threading.Thread,'start'):
                 client=Envio('rover@teste',root)
             client.last_seen=time.monotonic()

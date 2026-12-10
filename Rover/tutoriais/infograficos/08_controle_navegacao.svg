@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" font-family="Helvetica, Arial, 'Liberation Sans', FreeSans, sans-serif">
+  <rect width="1600" height="900" fill="#F3F5F9"/>
+  <rect width="1600" height="124" fill="#0B2545"/>
+  <rect y="124" width="1600" height="5" fill="#F4A259"/>
+  <text x="60" y="66" font-size="40" font-weight="bold" fill="#FFFFFF">Controle e navegação: o que existe e o que falta</text>
+  <text x="60" y="102" font-size="20" fill="#A9C4E0">Camadas de controle, missão e experimentos, com status separados</text>
+
+  <!-- Alocação diferencial -->
+  <g>
+    <rect x="60" y="170" width="724" height="250" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="60" y="170" width="724" height="6" rx="3" fill="#E3A11B"/>
+    <text x="90" y="222" font-size="24" font-weight="bold" fill="#0B2545">Alocação diferencial em Lua</text>
+    <rect x="554" y="194" width="200" height="30" rx="15" fill="#E3A11B"/>
+    <text x="654" y="214" font-size="14" font-weight="bold" fill="#1B1B1B" text-anchor="middle">Polaridade não validada</text>
+    <g fill="#2E6DA4">
+      <circle cx="96" cy="268" r="5"/>
+      <circle cx="96" cy="296" r="5"/>
+      <circle cx="96" cy="324" r="5"/>
+    </g>
+    <g font-size="18" fill="#1F2D3D">
+      <text x="114" y="272">Converte o comando do rover nos dois motores.</text>
+      <text x="114" y="300">Os motores são acionados por funções SERVO.</text>
+      <text x="114" y="328">Não faz evitação de obstáculos nem seguimento de linha.</text>
+    </g>
+  </g>
+
+  <!-- Seguimento de linha -->
+  <g>
+    <rect x="816" y="170" width="724" height="250" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="816" y="170" width="724" height="6" rx="3" fill="#E3A11B"/>
+    <text x="846" y="222" font-size="24" font-weight="bold" fill="#0B2545">Seguimento de linha por missão</text>
+    <rect x="1360" y="194" width="150" height="30" rx="15" fill="#E3A11B"/>
+    <text x="1435" y="214" font-size="14" font-weight="bold" fill="#1B1B1B" text-anchor="middle">Só em simulação</text>
+    <g fill="#2E6DA4">
+      <circle cx="852" cy="268" r="5"/>
+      <circle cx="852" cy="296" r="5"/>
+      <circle cx="852" cy="324" r="5"/>
+    </g>
+    <g font-size="18" fill="#1F2D3D">
+      <text x="870" y="272">Testado em SITL e Gazebo Classic: erro de decímetros por perna.</text>
+      <text x="870" y="300">Correção em Lua, como candidata, foi rejeitada no teste.</text>
+      <text x="870" y="328">Sem validação de campo documentada.</text>
+    </g>
+  </g>
+
+  <!-- Evitação OLH-E -->
+  <g>
+    <rect x="60" y="440" width="724" height="250" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="60" y="440" width="724" height="6" rx="3" fill="#D9622B"/>
+    <text x="90" y="492" font-size="24" font-weight="bold" fill="#0B2545">Evitação de obstáculos (OLH-E)</text>
+    <rect x="624" y="464" width="130" height="30" rx="15" fill="#D9622B"/>
+    <text x="689" y="484" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Experimental</text>
+    <g fill="#2E6DA4">
+      <circle cx="96" cy="538" r="5"/>
+      <circle cx="96" cy="566" r="5"/>
+      <circle cx="96" cy="594" r="5"/>
+      <circle cx="96" cy="622" r="5"/>
+    </g>
+    <g font-size="18" fill="#1F2D3D">
+      <text x="114" y="542">Arquivos instaláveis; o desvio não fica ativo sem habilitação.</text>
+      <text x="114" y="570">Não validado em AUTO: sem teste de colisão nem de retomada.</text>
+      <text x="114" y="598">Setores desconhecidos não criam barreiras.</text>
+      <text x="114" y="626">Parada por perda de percepção não está habilitada.</text>
+    </g>
+  </g>
+
+  <!-- Ajuste de missão -->
+  <g>
+    <rect x="816" y="440" width="724" height="250" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="816" y="440" width="724" height="6" rx="3" fill="#D9622B"/>
+    <text x="846" y="492" font-size="24" font-weight="bold" fill="#0B2545">Ajuste de missão</text>
+    <rect x="1380" y="464" width="130" height="30" rx="15" fill="#D9622B"/>
+    <text x="1445" y="484" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Experimental</text>
+    <g fill="#2E6DA4">
+      <circle cx="852" cy="538" r="5"/>
+      <circle cx="852" cy="566" r="5"/>
+      <circle cx="852" cy="594" r="5"/>
+    </g>
+    <g font-size="18" fill="#1F2D3D">
+      <text x="870" y="542">Gera trajetórias de teste (círculo e quadrado) via MAVProxy.</text>
+      <text x="870" y="570">Atua só em SITL, salvo execução real explicitamente habilitada.</text>
+      <text x="870" y="598">Programa separado do gerenciador de operação.</text>
+    </g>
+  </g>
+
+  <rect x="60" y="716" width="1480" height="70" rx="12" fill="#0B2545"/>
+  <text x="800" y="758" font-size="19" fill="#FFFFFF" text-anchor="middle">A navegação de baixo nível fica no autopiloto; o Mission Manager decide quando cada manobra acontece.</text>
+
+  <line x1="60" y1="858" x2="1540" y2="858" stroke="#C9D2DF" stroke-width="1"/>
+  <text x="60" y="882" font-size="14" fill="#5B6B7F">Arquitetura do rover · síntese da documentação de tutoriais</text>
+  <text x="1540" y="882" font-size="14" fill="#5B6B7F" text-anchor="end">8 / 10</text>
+</svg>

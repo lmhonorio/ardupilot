@@ -1,13 +1,16 @@
 import math
+import json
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import numpy as np
 
 from localizacao_xy import transform
-from mapa_salvo import SavedViews
+from mapa_salvo import MapSelection, SavedViews
+import ordem_xy as orders
 from servidor import Map, save_map
 
 
@@ -49,14 +52,86 @@ class SavedViewsTest(unittest.TestCase):
 
     def test_other_origin_and_heading(self):
         delta=[12.,-7.,math.radians(65)]
+        wall = dict(center=[1.,2.,.5], across=[0.,-1.,0.], up=[0.,0.,1.], width_m=1., height_m=1.)
+        meta = dict(wall=wall, goal=[.5,2.], map_id=0)
+        (Path(self.temp.name)/(self.name+'.json')).write_text(json.dumps(dict(docking=meta)))
         scan=transform(self.points,delta)
         raw=[12.,-7.,0.,delta[2]]
         self.feed(1,scan,raw)
         result=self.feed(2,scan,raw)
         self.assertIsNotNone(result['pose'], result['message'])
         np.testing.assert_allclose(result['pose'], [0,0,0,0], atol=.045)
+        cells, ref, _ = self.views.prepare_live(self.name,0,self.live.collection)
+        original = self.live.collection
+        self.live.cells[(0,0,0)] = [0.,0.,0.]
+        self.live.use_reference(cells,ref)
+        self.assertEqual(original,self.live.collection)
+        expected = transform(np.array([[1.,2.,.5],[.7,2.,0.]]),delta)
+        np.testing.assert_allclose(self.live.dock_wall(0)['center'],expected[0],atol=.05)
+        np.testing.assert_allclose(ref['goal'],expected[1,:2],atol=.05)
+        np.testing.assert_allclose(ref['wall']['across'],[math.sin(delta[2]),-math.cos(delta[2]),0],atol=.03)
+        from scipy.spatial import cKDTree
+        self.assertLess(cKDTree(scan).query(np.array(list(cells.values())))[0].max(),.06)
+        self.assertEqual(len(self.live.snapshot()),len(cells)+1)
+        self.assertEqual(self.live.snapshot()[0].tolist(),[0.,0.,0.])
+        self.live.use_reference({(0,0,0):[.09,0,0]},dict(name='segundo'))
+        np.testing.assert_array_equal(self.live.snapshot(),[[0.,0.,0.]])
+        self.assertIsNone(self.live.dock_wall(0))
+        self.live.reset(original)
+        self.assertFalse(self.live.reference or self.live.reference_cells)
+
+    def test_promote_requires_current_confirmed_fix_for_selection(self):
+        pos = [0.,0.,0.,0.]
+        self.feed(1,self.points,pos)
+        with self.assertRaises(ValueError):
+            self.views.prepare_live(self.name,0,self.live.collection)
+        self.feed(2,self.points,pos)
+        with self.assertRaises(ValueError):
+            self.views.prepare_live(self.name,1,self.live.collection)
+        with self.assertRaisesRegex(ValueError,'coleta mudou'):
+            self.views.prepare_live(self.name,0,'old')
+        self.live.updated -= 10
+        with self.assertRaisesRegex(ValueError,'recentes'):
+            self.views.prepare_live(self.name,0,self.live.collection)
+        self.assertFalse(self.live.reference or self.live.reference_cells)
 
     def test_no_geometry_does_not_draw_pose(self):
         scan=np.zeros((60,3),dtype='f')
         for stamp in (1,2):
             self.assertIsNone(self.feed(stamp,scan,[0,0,0,0])['pose'])
+
+    def test_selection_replaces_only_the_station_registry(self):
+        folder = Path(self.temp.name)
+        remote = folder/'pi'
+        remote.mkdir()
+        wall = dict(center=[2,0,.4], across=[0,-1,0], up=[0,0,1], width_m=1., height_m=.8)
+        meta = dict(version=1, frame='camera_init', collection='a'*32, id='b'*32,
+                    origin=[0,0,0], goal=[1,0], pose=[0,0,0,0], sign=-1, yaw=0,
+                    stamp=time.time(), exclusion=0, stable_seconds=10, map_id=0, wall=wall)
+        (folder/(self.name+'.json')).write_text(json.dumps(dict(docking=meta)))
+        def send(args, data):
+            self.assertEqual(args[0], 'selecionar-mapa')
+            return json.dumps(orders.store_map(data, args[1], replace_wall=True, select=True))
+        client = Mock()
+        client.remote_command.side_effect = send
+        with patch.object(orders,'ROOT',remote):
+            selection = MapSelection(folder, client)
+            try:
+                selection.select(self.name)
+                deadline = time.monotonic()+3
+                while 'confirmado' not in selection.view()['message'] and time.monotonic()<deadline:
+                    time.sleep(.01)
+                self.assertIn('confirmado', selection.view()['message'])
+                saved,cloud = orders.decode((remote/'mapas/0.xy').read_bytes())
+                self.assertEqual(saved['map'], self.name)
+                np.testing.assert_array_equal(cloud, self.points)
+                self.assertEqual(orders.status()['state'], 'livre')
+                self.assertEqual((remote/'referencia-dock-0').read_text(), 'mapa')
+                orders.record('executando', id='z')
+                with self.assertRaisesRegex(ValueError, 'manobra'):
+                    send(*client.remote_command.call_args.args)
+                selection.select('')
+                self.assertEqual(selection.view()['name'], '')
+            finally:
+                selection.close()
+                selection.worker.join(3)

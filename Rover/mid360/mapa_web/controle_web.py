@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 from envio_xy import Envio
+from filtro_movimento import FiltroColeta
 from ordem_xy import ACTIVE, docking_points
 
 
@@ -68,12 +69,15 @@ class Navigation:
         self.next_probe=0.
         self.process=None
         self.closed=threading.Event()
-        if args.navegar:
+        self.mapping_filter = FiltroColeta()
+        self.mapping_enabled = False
+        if args.navegar or getattr(args, 'offline', True) is False:
             self.remote = os.environ['ROVER_REMOTE']
             if not re.fullmatch(r'[a-zA-Z0-9_.]+@[a-zA-Z0-9_.-]+',self.remote):
                 raise ValueError('Destino SSH inválido.')
-            self.backup_dir = Path(getattr(args, 'pasta', Path.home()/'MapasRover')) / 'missoes'
-            self.onboard = Envio(self.remote, self.backup_dir.parent)
+            if args.navegar:
+                self.backup_dir = Path(getattr(args, 'pasta', Path.home()/'MapasRover')) / 'missoes'
+                self.onboard = Envio(self.remote, self.backup_dir.parent)
             self.supervisor = threading.Thread(target=self.supervise, name='mapscan-telemetria', daemon=True)
             self.supervisor.start()
 
@@ -165,7 +169,7 @@ class Navigation:
         if not isinstance(selected, list) or len(selected) != 2 or not all(
                 type(v) in (int, float) and math.isfinite(v) for v in selected):
             raise ValueError('Ponto de recarga X,Y inválido.')
-        wall = self.live.dock_walls.get(key)
+        wall = self.live.dock_wall(key)
         if wall is None and overlay and overlay.get('id') == key and overlay.get('collection') == collection:
             wall = overlay.get('wall')
         if wall:
@@ -256,7 +260,7 @@ class Navigation:
                     break
                 if now - last_ping >= .5:
                     with self.lock:
-                        self.process.stdin.write((json.dumps(['ping', now])+'\n').encode())
+                        self.process.stdin.write((json.dumps(['ping', now, self.mapping_enabled])+'\n').encode())
                         self.process.stdin.flush()
                     last_ping = now
                 if select.select([self.process.stdout], [], [], .05)[0]:
@@ -276,6 +280,8 @@ class Navigation:
                             elif line.startswith(b'GEO '):
                                 self.geo = json.loads(line[4:])
                                 self.geo_time = end
+                            elif line.startswith(b'MOTION '):
+                                self.mapping_filter.record(*json.loads(line[7:]))
                             elif line.startswith(b'GUIDED '):
                                 self.guided_wait = line[7:].decode()
                                 self.ready = not self.guided_wait
@@ -283,6 +289,8 @@ class Navigation:
             pass  # The supervisor reconnects after the worker exits.
         finally:
             with self.lock:
+                self.mapping_filter.inputs.clear()
+                self.mapping_filter.restart()
                 self.clock = None
                 self.geo = {}
                 self.ready=False;self.message='Conexão de navegação encerrada'

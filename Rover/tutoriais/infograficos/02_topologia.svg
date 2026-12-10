@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" font-family="Helvetica, Arial, 'Liberation Sans', FreeSans, sans-serif">
+  <rect width="1600" height="900" fill="#F3F5F9"/>
+  <rect width="1600" height="124" fill="#0B2545"/>
+  <rect y="124" width="1600" height="5" fill="#F4A259"/>
+  <text x="60" y="66" font-size="40" font-weight="bold" fill="#FFFFFF">Topologia do sistema: onde cada parte roda</text>
+  <text x="60" y="102" font-size="20" fill="#A9C4E0">Divisão entre PC, Raspberry Pi, autopiloto, sensores e rede</text>
+
+  <!-- Ligações -->
+  <g stroke="#5B6B7F" stroke-width="3" fill="none">
+    <line x1="460" y1="300" x2="580" y2="300"/>
+    <line x1="980" y1="260" x2="1100" y2="260"/>
+    <line x1="980" y1="470" x2="1100" y2="470"/>
+    <line x1="780" y1="560" x2="780" y2="600"/>
+  </g>
+  <g font-size="14" fill="#5B6B7F" text-anchor="middle">
+    <text x="520" y="288">Wi-Fi</text>
+    <text x="520" y="322">ROS 2 e vídeo</text>
+    <text x="1040" y="250">USB</text>
+    <text x="1040" y="282">MAVLink</text>
+    <text x="1040" y="460">Ethernet</text>
+    <text x="1040" y="492">dados 3D</text>
+  </g>
+  <text x="792" y="585" font-size="14" fill="#5B6B7F">MJPEG</text>
+
+  <!-- PC de operação -->
+  <g>
+    <rect x="60" y="170" width="400" height="390" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="60" y="170" width="400" height="6" rx="3" fill="#0B2545"/>
+    <text x="88" y="216" font-size="24" font-weight="bold" fill="#0B2545">PC de operação</text>
+    <text x="88" y="244" font-size="16" fill="#5B6B7F">Simulação, supervisão e apoio</text>
+    <circle cx="92" cy="287" r="5" fill="#2E6DA4"/>
+    <text x="112" y="292" font-size="18" fill="#1F2D3D">QGroundControl: supervisão</text>
+    <circle cx="92" cy="327" r="5" fill="#2E6DA4"/>
+    <text x="112" y="332" font-size="18" fill="#1F2D3D">Gazebo e ArduRover SITL</text>
+    <circle cx="92" cy="367" r="5" fill="#2E6DA4"/>
+    <text x="112" y="372" font-size="18" fill="#1F2D3D">MAVProxy: ponte MAVLink</text>
+    <circle cx="92" cy="407" r="5" fill="#2E6DA4"/>
+    <text x="112" y="412" font-size="18" fill="#1F2D3D">Mosquitto: MQTT</text>
+    <circle cx="92" cy="447" r="5" fill="#2E6DA4"/>
+    <text x="112" y="452" font-size="18" fill="#1F2D3D">MediaMTX: vídeo RTSP</text>
+  </g>
+
+  <!-- Raspberry Pi -->
+  <g>
+    <rect x="580" y="170" width="400" height="390" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="580" y="170" width="400" height="6" rx="3" fill="#F4A259"/>
+    <text x="608" y="216" font-size="24" font-weight="bold" fill="#0B2545">Raspberry Pi 5</text>
+    <text x="608" y="244" font-size="16" fill="#5B6B7F">Companion e percepção</text>
+    <circle cx="612" cy="287" r="5" fill="#2E6DA4"/>
+    <text x="632" y="292" font-size="18" fill="#1F2D3D">Mission Manager (companion)</text>
+    <circle cx="612" cy="327" r="5" fill="#2E6DA4"/>
+    <text x="632" y="332" font-size="18" fill="#1F2D3D">Missão e docking</text>
+    <circle cx="612" cy="367" r="5" fill="#2E6DA4"/>
+    <text x="632" y="372" font-size="18" fill="#1F2D3D">MAVROS: ponte ROS 2 e MAVLink</text>
+    <circle cx="612" cy="407" r="5" fill="#2E6DA4"/>
+    <text x="632" y="412" font-size="18" fill="#1F2D3D">AprilTag: detecção de marcadores</text>
+    <circle cx="612" cy="447" r="5" fill="#2E6DA4"/>
+    <text x="632" y="452" font-size="18" fill="#1F2D3D">FAST-LIO: odometria pelo LiDAR</text>
+    <circle cx="612" cy="487" r="5" fill="#2E6DA4"/>
+    <text x="632" y="492" font-size="18" fill="#1F2D3D">Status e eventos para supervisão</text>
+  </g>
+
+  <!-- Cube Orange+ -->
+  <g>
+    <rect x="1100" y="170" width="440" height="180" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="1100" y="170" width="440" height="6" rx="3" fill="#0B2545"/>
+    <text x="1128" y="216" font-size="24" font-weight="bold" fill="#0B2545">Cube Orange+</text>
+    <text x="1128" y="244" font-size="16" fill="#5B6B7F">Autopiloto ArduRover</text>
+    <circle cx="1132" cy="283" r="5" fill="#2E6DA4"/>
+    <text x="1152" y="288" font-size="18" fill="#1F2D3D">Modos de voo e comando dos motores</text>
+    <circle cx="1132" cy="317" r="5" fill="#2E6DA4"/>
+    <text x="1152" y="322" font-size="18" fill="#1F2D3D">Alocação diferencial em Lua</text>
+  </g>
+
+  <!-- MID360 -->
+  <g>
+    <rect x="1100" y="380" width="440" height="180" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="1100" y="380" width="440" height="6" rx="3" fill="#0B2545"/>
+    <text x="1128" y="426" font-size="24" font-weight="bold" fill="#0B2545">MID360 LiDAR 3D</text>
+    <text x="1128" y="454" font-size="16" fill="#5B6B7F">Sensor de percepção</text>
+    <circle cx="1132" cy="493" r="5" fill="#2E6DA4"/>
+    <text x="1152" y="498" font-size="18" fill="#1F2D3D">Ligado à Raspberry por Ethernet</text>
+    <circle cx="1132" cy="527" r="5" fill="#2E6DA4"/>
+    <text x="1152" y="532" font-size="18" fill="#1F2D3D">Dados para FAST-LIO e docking</text>
+  </g>
+
+  <!-- Notas inferiores -->
+  <g>
+    <rect x="60" y="600" width="400" height="160" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <text x="84" y="640" font-size="22" font-weight="bold" fill="#0B2545">Comando</text>
+    <text x="84" y="672" font-size="16" fill="#34495E">Um único emissor de comandos MAVLink:</text>
+    <text x="84" y="696" font-size="16" fill="#34495E">o Mission Manager. Os workers de LiDAR</text>
+    <text x="84" y="720" font-size="16" fill="#34495E">e QR não enviam comandos ao autopiloto.</text>
+  </g>
+  <g>
+    <rect x="580" y="600" width="400" height="160" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <text x="604" y="640" font-size="22" font-weight="bold" fill="#0B2545">Câmera</text>
+    <text x="604" y="672" font-size="16" fill="#34495E">Vídeo MJPEG usado na detecção de</text>
+    <text x="604" y="696" font-size="16" fill="#34495E">AprilTag e de QR.</text>
+  </g>
+  <g>
+    <rect x="1100" y="600" width="440" height="160" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <text x="1124" y="640" font-size="22" font-weight="bold" fill="#0B2545">Simulação e rover real</text>
+    <text x="1124" y="672" font-size="16" fill="#34495E">Na simulação, Gazebo e SITL ficam no PC.</text>
+    <text x="1124" y="696" font-size="16" fill="#34495E">No rover, a Raspberry executa o companion,</text>
+    <text x="1124" y="720" font-size="16" fill="#34495E">a percepção e o docking.</text>
+  </g>
+
+  <line x1="60" y1="858" x2="1540" y2="858" stroke="#C9D2DF" stroke-width="1"/>
+  <text x="60" y="882" font-size="14" fill="#5B6B7F">Arquitetura do rover · síntese da documentação de tutoriais</text>
+  <text x="1540" y="882" font-size="14" fill="#5B6B7F" text-anchor="end">2 / 10</text>
+</svg>

@@ -1,5 +1,17 @@
 # Histórico de versões do rover
 
+## 10/12/2026 · Mapeamento com filtro de movimento e docking pelo eixo da estação
+
+**Commit** `feat(rover): integra o filtro de movimento ao mapScan e o seguimento do eixo ao docking`
+
+**Revisão de base** `f66ac32e14` na branch `roverCitenel`.
+
+- **mapScan.** O PC mantém a coleta original do FAST-LIO e permite acumular uma segunda nuvem com correção de X, Y e rumo por varredura. O corte mínimo passou para 40 cm no plano horizontal em torno do MID360. A caixa de seleção alterna entre as coletas, e o salvamento registra a escolha. Se a pose expirar, a aba **Ao vivo** mostra a nuvem acumulada e indica a pausa. O marcador do rover reaparece quando chega uma pose recente. [Manual do mapScan](mid360/MAPA_WEB.md)
+- **Entrada no dock.** P2 fica a 3 m e P1 a 1 m do destino. Em P2, o controlador aceita um erro de rumo de até 10° antes de seguir o eixo da estação. A confirmação de chegada usa tolerâncias de 5 cm em X,Y e 3° de rumo. O Lua aplica uma rampa à saída dos motores em GUIDED. [Controle de aproximação](../mid360/mapa_web/localizacao_xy.py) · [Ensaio de giro em P2](mid360/ENSAIO_GIRO_P2.csv)
+- **Aquisição do MID360.** O adaptador permite selecionar uma em cada N varreduras para o FAST-LIO. O diagnóstico da Raspberry mede a idade e o intervalo dos pares de nuvem e odometria usados no docking. [Operação e diagnóstico](mid360/fast_lio_raspberry/README.md)
+
+**Validação.** Os 98 testes automatizados de mapa, filtragem, navegação e docking passaram no PC. Durante uma perda de comunicação com a Raspberry, o navegador exibiu os 1.690 pontos acumulados da coleta original. A precisão do mapa experimental com o rover em movimento ainda precisa ser comparada com uma referência medida no piso.
+
 ## 09/12/2026 · Entrada, saída e retomada do docking pelo QGroundControl
 
 **Commit** `feat(rover): controla entrada, saída e retomada do docking pelo QGroundControl`

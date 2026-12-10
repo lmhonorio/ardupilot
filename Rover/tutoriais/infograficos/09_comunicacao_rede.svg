@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" font-family="Helvetica, Arial, 'Liberation Sans', FreeSans, sans-serif">
+  <rect width="1600" height="900" fill="#F3F5F9"/>
+  <rect width="1600" height="124" fill="#0B2545"/>
+  <rect y="124" width="1600" height="5" fill="#F4A259"/>
+  <text x="60" y="66" font-size="40" font-weight="bold" fill="#FFFFFF">Comunicação e rede: o que conecta o sistema</text>
+  <text x="60" y="102" font-size="20" fill="#A9C4E0">Enlaces de controle, dados e apoio, e a proposta de acesso remoto</text>
+
+  <!-- Controle -->
+  <g>
+    <rect x="60" y="170" width="460" height="300" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="60" y="170" width="460" height="6" rx="3" fill="#1E8E5A"/>
+    <text x="84" y="214" font-size="24" font-weight="bold" fill="#0B2545">Controle: MAVLink</text>
+    <rect x="84" y="232" width="90" height="30" rx="15" fill="#1E8E5A"/>
+    <text x="129" y="252" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Em uso</text>
+    <g fill="#1E8E5A">
+      <circle cx="90" cy="291" r="5"/>
+      <circle cx="90" cy="351" r="5"/>
+      <circle cx="90" cy="387" r="5"/>
+    </g>
+    <g font-size="17" fill="#1F2D3D">
+      <text x="108" y="296">Comandos e telemetria entre companion</text>
+      <text x="108" y="320">e autopiloto.</text>
+      <text x="108" y="356">Em simulação, o MAVProxy faz a ponte.</text>
+      <text x="108" y="392">Sincronismo de relógio pelo TIMESYNC.</text>
+    </g>
+  </g>
+
+  <!-- Dados -->
+  <g>
+    <rect x="570" y="170" width="460" height="300" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="570" y="170" width="460" height="6" rx="3" fill="#1E8E5A"/>
+    <text x="594" y="214" font-size="24" font-weight="bold" fill="#0B2545">Dados: ROS 2 e DDS</text>
+    <rect x="594" y="232" width="90" height="30" rx="15" fill="#1E8E5A"/>
+    <text x="639" y="252" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Em uso</text>
+    <g fill="#1E8E5A">
+      <circle cx="600" cy="291" r="5"/>
+      <circle cx="600" cy="351" r="5"/>
+      <circle cx="600" cy="411" r="5"/>
+    </g>
+    <g font-size="17" fill="#1F2D3D">
+      <text x="618" y="296">ROS 2 Jazzy com Gazebo Harmonic na</text>
+      <text x="618" y="320">simulação.</text>
+      <text x="618" y="356">Sensores e nós trocam dados por DDS</text>
+      <text x="618" y="380">na rede local.</text>
+      <text x="618" y="416">Isolar por ROS_DOMAIN_ID não é proteção.</text>
+    </g>
+  </g>
+
+  <!-- Apoio -->
+  <g>
+    <rect x="1080" y="170" width="460" height="300" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="1080" y="170" width="460" height="6" rx="3" fill="#C0392B"/>
+    <text x="1104" y="214" font-size="24" font-weight="bold" fill="#0B2545">Apoio: MQTT, RTSP e vídeo</text>
+    <rect x="1104" y="232" width="170" height="30" rx="15" fill="#C0392B"/>
+    <text x="1189" y="252" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Sem autenticação</text>
+    <g fill="#C0392B">
+      <circle cx="1110" cy="291" r="5"/>
+      <circle cx="1110" cy="351" r="5"/>
+      <circle cx="1110" cy="387" r="5"/>
+    </g>
+    <g font-size="17" fill="#1F2D3D">
+      <text x="1128" y="296">MQTT: Mosquitto sem TLS e com acesso</text>
+      <text x="1128" y="320">anônimo; sem integração com o controle.</text>
+      <text x="1128" y="356">RTSP: MediaMTX no PC, sem autenticação.</text>
+      <text x="1128" y="392">MJPEG da câmera para a visão do rover.</text>
+    </g>
+  </g>
+
+  <!-- Acesso remoto -->
+  <rect x="60" y="490" width="724" height="300" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+  <text x="90" y="534" font-size="26" font-weight="bold" fill="#0B2545">Acesso remoto (proposta)</text>
+  <rect x="554" y="514" width="200" height="30" rx="15" fill="#5B6B7F"/>
+  <text x="654" y="534" font-size="14" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Não implementado</text>
+  <g fill="#5B6B7F">
+    <circle cx="92" cy="574" r="6"/>
+    <circle cx="92" cy="608" r="6"/>
+    <circle cx="92" cy="642" r="6"/>
+    <circle cx="92" cy="676" r="6"/>
+  </g>
+  <g font-size="19" fill="#1F2D3D">
+    <text x="112" y="580">VPN WireGuard: proposta, não implementada nem testada.</text>
+    <text x="112" y="614">Discovery Server: proposto para redes separadas.</text>
+    <text x="112" y="648">A configuração local do ROS impede participação remota.</text>
+    <text x="112" y="682">Acesso fora da bancada depende dessas decisões.</text>
+  </g>
+
+  <!-- Pontos de atenção -->
+  <rect x="816" y="490" width="724" height="300" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+  <text x="846" y="534" font-size="26" font-weight="bold" fill="#0B2545">Pontos de atenção</text>
+  <g fill="#C0392B">
+    <circle cx="848" cy="574" r="6"/>
+    <circle cx="848" cy="608" r="6"/>
+    <circle cx="848" cy="642" r="6"/>
+  </g>
+  <g font-size="19" fill="#1F2D3D">
+    <text x="868" y="580">MQTT e RTSP sem autenticação: definir antes de expor.</text>
+    <text x="868" y="614">Documentos de rede e de endereços divergem entre si.</text>
+    <text x="868" y="648">Stack ROS 2 Jazzy convive com material ROS Noetic.</text>
+  </g>
+
+  <line x1="60" y1="858" x2="1540" y2="858" stroke="#C9D2DF" stroke-width="1"/>
+  <text x="60" y="882" font-size="14" fill="#5B6B7F">Arquitetura do rover · síntese da documentação de tutoriais</text>
+  <text x="1540" y="882" font-size="14" fill="#5B6B7F" text-anchor="end">9 / 10</text>
+</svg>

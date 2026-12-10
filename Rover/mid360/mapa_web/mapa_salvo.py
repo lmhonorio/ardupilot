@@ -1,8 +1,10 @@
 """Localização de visualização: varredura FAST-LIO atual no PLY escolhido no PC."""
 import json
+import hashlib
 import math
 import threading
 import time
+import uuid
 from collections import OrderedDict
 
 import numpy as np
@@ -10,6 +12,93 @@ from scipy.ndimage import distance_transform_edt, maximum_filter
 from scipy.signal import fftconvolve
 
 from localizacao_xy import Localizacao, transform
+import ordem_xy as orders
+
+
+class MapSelection:
+    """Referência escolhida no PC e revisão confirmada para o docking na Pi."""
+
+    def __init__(self, folder, onboard):
+        self.folder, self.onboard = folder, onboard
+        self.condition = threading.Condition()
+        self.current = dict(name='', revision=0, message='')
+        self.closed = False
+        self.worker = threading.Thread(target=self.run, daemon=True, name='selecionar-mapa')
+        self.worker.start()
+
+    def view(self):
+        with self.condition:
+            return self.current.copy()
+
+    def select(self, name):
+        with self.condition:
+            self.current = dict(name=name, revision=self.current['revision']+1,
+                                message='Verificando mapa de docking…' if name else '')
+            self.condition.notify_all()
+            return self.view()
+
+    def close(self):
+        with self.condition:
+            self.closed = True
+            self.condition.notify_all()
+
+    def run(self):
+        from servidor import load_points
+        handled = 0
+        while True:
+            with self.condition:
+                self.condition.wait_for(lambda: self.closed or self.current['revision'] != handled)
+                if self.closed:
+                    return
+                name, handled = self.current['name'], self.current['revision']
+            if not name:
+                continue
+            try:
+                if not self.onboard:
+                    raise ValueError('Modo offline. Mapa disponível apenas no PC.')
+                metadata = self.folder/(name+'.json')
+                track = json.loads(metadata.read_bytes()) if metadata.exists() else {}
+                meta = dict(track.get('docking') or {})
+                if meta.get('map_id', track.get('map_id')) is None:
+                    raise ValueError('Mapa sem ID de estação. Cadastro de docking preservado.')
+                if not meta.get('wall'):
+                    raise ValueError('Mapa sem parede calibrada. Cadastro de docking preservado.')
+                key = orders.map_id(meta.get('map_id', track.get('map_id')))
+                if meta.get('collection') is None:
+                    # Map saved with ID by the desktop in visualization-only mode.
+                    meta.update(version=1, id=uuid.uuid4().hex, frame='camera_init',
+                                collection=track['collection'], pose=track['pose'],
+                                origin=track['origin'], yaw=track['yaw'], exclusion=track['exclusion'],
+                                sign=-1 if track['mounting']=='invertida' else 1,
+                                stamp=track['pose_stamp'], stable_seconds=10.)
+                meta.update(kind='mapa', map_id=key, map=name)
+                meta = orders.station_geometry(meta)
+                data = orders.encode(meta, load_points(self.folder/(name+'.ply')))
+                orders.decode(data)
+                orders.check_wall(meta['wall'])
+                digest = hashlib.sha256(data).hexdigest()
+                while True:
+                    with self.condition:
+                        if self.closed or self.current['revision'] != handled:
+                            break
+                    try:
+                        reply = json.loads(self.onboard.remote_command(['selecionar-mapa', digest], data))
+                        if reply.get('sha256') != digest or reply.get('map_id') != key:
+                            raise ValueError('Revisão não confirmada pela Raspberry')
+                    except ValueError as exc:
+                        with self.condition:
+                            if self.current['revision'] == handled:
+                                self.current['message'] = f'Docking pendente · {exc}. Nova tentativa em 5 s.'
+                                self.condition.wait_for(lambda: self.closed or self.current['revision'] != handled, 5)
+                        continue
+                    with self.condition:
+                        if self.current['revision'] == handled:
+                            self.current['message'] = f'Docking na Raspberry · mapa ID {key} confirmado.'
+                    break
+            except (ValueError, OSError, TypeError, KeyError, IndexError) as exc:
+                with self.condition:
+                    if self.current['revision'] == handled:
+                        self.current['message'] = str(exc)
 
 
 class SavedReference:
@@ -23,6 +112,7 @@ class SavedReference:
         if len(points) < 45 or not np.isfinite(points).all():
             raise ValueError('Mapa salvo sem pontos suficientes para localizar o rover.')
         self.reg = Localizacao(points)
+        self.track = track
         self.base = np.zeros(3)
         self.dz = 0.
         self.dyaw = meta.get('yaw', track.get('yaw', live.yaw_offset))-live.yaw_offset
@@ -132,14 +222,47 @@ class SavedReference:
             result['trail'] = transform(path,self.reg.correction).tolist()
         return result
 
+    def live_layer(self, name):
+        """Bring the archived geometry back to the current FAST-LIO frame."""
+        origin = transform(np.array([[*self.base[:2], self.dz]]), self.reg.correction)[0]
+        yaw = self.base[2] + self.reg.correction[2]
+        c, s = math.cos(yaw), math.sin(yaw)
+        inverse = np.array([[c,-s,0], [s,c,0], [0,0,1]])
+
+        def to_live(points):
+            return (np.asarray(points, dtype=float) - origin) @ inverse
+
+        points = to_live(self.reg.tree.data).astype('<f4')
+        cells = dict(zip(map(tuple, np.floor(points/.10).astype(np.int64)), points))
+        overlay = self.track.get('tag_overlay') or {}
+        meta = self.track.get('docking') or {}
+        wall = meta.get('wall') or overlay.get('wall')
+        meta = orders.station_geometry(dict(meta, wall=wall))
+        if wall:
+            orders.check_wall(wall)
+            wall = dict(wall, center=to_live(wall['center']).tolist(),
+                        across=(wall['across'] @ inverse).tolist(), up=(wall['up'] @ inverse).tolist())
+        charge = meta.get('charging_point') or {}
+        xy = charge.get('xy') or meta.get('goal') or (overlay.get('destination') or [])[:2]
+        goal = to_live([*xy,0.])[:2].tolist() if xy else None
+        reference = dict(name=name, map_id=meta.get('map_id', self.track.get('map_id')),
+                         wall=wall, goal=goal)
+        if overlay.get('corners') and charge.get('source') != 'manual' and goal:
+            display = dict(overlay, wall=wall, destination=[*goal, to_live(overlay['destination'])[2]])
+            for field in ('corners','points','wall_corners'):
+                if overlay.get(field):
+                    display[field] = to_live(overlay[field]).tolist()
+            reference['overlay'] = display
+        return cells, reference
+
 
 class SavedViews:
     def __init__(self, folder, live):
         self.live, self.folder = live, folder
         self.cache = OrderedDict()
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
 
-    def locate(self, name):
+    def locate(self, name, revision=0):
         from servidor import load_points
         with self.lock:
             live = self.live
@@ -150,7 +273,7 @@ class SavedViews:
                 trail = list(live.trail)
                 if sample is None or live.updated is None or time.monotonic()-live.updated > 3:
                     return dict(pose=None,trail=[],message='Aguardando varredura e odometria recentes.')
-            key = (name, collection)
+            key = (name, collection, revision)
             if key not in self.cache:
                 path = self.folder/(name+'.json')
                 track = json.loads(path.read_bytes()) if path.exists() else {}
@@ -163,3 +286,13 @@ class SavedViews:
                 if live.collection != collection or time.monotonic()-received_at > 3:
                     return dict(pose=None,trail=[],message='Aguardando varredura da coleta atual.')
             return result
+
+    def prepare_live(self, name, revision, collection):
+        with self.lock:
+            with self.live.lock:
+                received_at = self.live.updated
+            result = self.locate(name, revision)
+            if result.get('collection') != collection or result['pose'] is None:
+                raise ValueError(result['message'] if result['pose'] is None else 'A coleta mudou.')
+            cells, reference = self.cache[name, collection, revision].live_layer(name)
+            return cells, reference, received_at

@@ -26,7 +26,7 @@ services:
   adapter:
     <<: *common
     container_name: rover-mid360-adapter
-    command: [/test/ws/install/lib/mid360_lio_adapter/timing_adapter, --ros-args, -r, '/lio_test/points:=/mid360/points', -r, '/lio_test/livox:=/lio_pi/livox']
+    command: [/test/ws/install/lib/mid360_lio_adapter/timing_adapter, --ros-args, -p, 'scan_stride:=2', -r, '/lio_test/points:=/mid360/points', -r, '/lio_test/livox:=/lio_pi/livox']
   fastlio:
     <<: *common
     container_name: rover-mid360-fastlio

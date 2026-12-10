@@ -37,7 +37,7 @@ _________________________________________________________________
 
 A Cube executa a missão geográfica. Na aproximação final, a Raspberry escolhe o mapa pelo ID da estação e controla o movimento pela posição estimada do MID360. As setas mostram o sentido dos dados e comandos.
 
-![Arquitetura física e lógica do rover, com sensores, Raspberry, armazenamento, PC e Cube](arquitetura_migracao.svg)
+![Arquitetura física e lógica do rover, com sensores, Raspberry, armazenamento, PC e Cube](../infograficos/arquitetura_migracao.svg)
 
 ## Operação embarcada e ferramentas de bancada
 
@@ -283,7 +283,7 @@ Confira tag, goal (X,Y), distance e residual, em metros para as medidas espaciai
 
 No QGroundControl, em Plan, crie um waypoint de aproximação com visão da estação. Depois dele adicione All commands → Guided enable, com Enable = On (MAVLink 92), como último item. Desmarque o retorno automático ao final, se estiver ativo. Envie a missão, arme o rover e inicie em AUTO.
 
-Ao chegar a esse item, rover-missao-dock confirma a imobilidade pela odometria entre a imagem e a projeção. Uma identificação da tag basta. A Pi abre o mapa desse ID, confirma a parede com o LiDAR e fixa o destino em X,Y no segmento entre o MID360 e o centro da parede, a 50 cm do centro. Após três registros consecutivos da nuvem, solicita GUIDED. A tag pode sair de vista. O executor usa FAST-LIO e o mapa até parar e confirmar HOLD. Confira separadamente o estado de armamento na tela Fly.
+Ao chegar a esse item, rover-missao-dock confirma a imobilidade pela odometria entre a imagem e a projeção. Uma identificação da tag basta. A Pi abre o mapa desse ID, confirma a parede com o LiDAR e fixa o destino do MID360 sobre o eixo da estação, a 20 cm da parede em X,Y. P2 e P1 ficam a 2,20 m e 1,20 m da parede, respectivamente. Após três registros consecutivos da nuvem, solicita GUIDED. A tag pode sair de vista. O executor usa FAST-LIO e o mapa até parar e confirmar HOLD. Confira separadamente o estado de armamento na tela Fly.
 
 ## 4 · Acompanhar, interromper e repetir
 
@@ -488,7 +488,7 @@ A VPN pode ser migrada posteriormente conforme o tutorial de rede. Repetir os en
 
 Use a figura da página 2 para o docking físico por AprilTag. Os fluxos abaixo mostram onde ficam os demais componentes quando cada função é escolhida. As setas indicam o sentido da solicitação ou do vídeo. A telemetria e os resultados dos serviços também retornam ao operador.
 
-![Fluxos de simulação, gerenciador por arquivo, waypoint geográfico e vídeo na LAN](perfis_migracao.svg)
+![Fluxos de simulação, gerenciador por arquivo, waypoint geográfico e vídeo na LAN](../infograficos/perfis_migracao.svg)
 
 ## Três diferenças que afetam a operação
 

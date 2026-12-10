@@ -32,7 +32,7 @@ RETRY_SECONDS = 5.
 DISPLAY_LIMIT = 45000
 POINT_LIMIT = 1000000
 WEB_MAP_DEPTH_BELOW_LIDAR_M = 0.20
-WEB_MAP_MIN_RANGE_XY_M = 0.50
+WEB_MAP_MIN_RANGE_XY_M = 0.40
 HEADER = ('ply\nformat binary_little_endian 1.0\nelement vertex {}\n'
           'property float x\nproperty float y\nproperty float z\nend_header\n')
 
@@ -41,6 +41,8 @@ class Map:
     def __init__(self, yaw_offset=0., inverted=True, lidar_origin=(0., 0., 0.), radius=WEB_MAP_MIN_RANGE_XY_M,
                  *, max_depth_below_lidar=None, min_range_xy=0., keep_tag_scans=False, stable_seconds=0.):
         self.cells = {}
+        self.reference_cells = {}
+        self.reference = {}
         self.stable_seconds = stable_seconds
         self.pending = {}
         self.last_prune = 0.
@@ -77,6 +79,8 @@ class Map:
                 raise ValueError('A coleta já mudou. Atualize o mapa antes de iniciar outro.')
             self.collection = uuid.uuid4().hex
             self.cells.clear()
+            self.reference_cells.clear()
+            self.reference = {}
             self.pending.clear()
             self.last_prune = 0.
             self.near_ranges.clear()
@@ -114,10 +118,11 @@ class Map:
         nearest = min(self.pose_samples, key=lambda sample: abs(sample[0] - stamp), default=None)
         return nearest[1] if nearest and abs(nearest[0] - stamp) <= .20 else None
 
-    def odometry(self, msg):
+    def odometry(self, msg, pose=None):
         with self.lock:
             collection = self.collection
-        pose = self.lidar_pose(msg)
+        if pose is None:
+            pose = self.lidar_pose(msg)
         if pose is None:
             return
         stamp = msg.header.stamp.sec + msg.header.stamp.nanosec*1e-9
@@ -137,7 +142,7 @@ class Map:
                     self.trail=self.trail[::2]
 
 
-    def add(self, msg, odom=None, *, start_collection=None):
+    def add(self, msg, odom=None, *, start_collection=None, corrected_pose=None):
         from common.ros_cloud import cloud_xyz
         if msg.header.frame_id != 'camera_init':
             return
@@ -150,6 +155,12 @@ class Map:
         if not len(points):return
         # Rx(pi) for an upside-down sensor initialized on level ground.
         points = points * np.array([1, self.axis_sign, self.axis_sign], dtype=points.dtype)
+        yaw_delta = 0.
+        if corrected_pose is not None:
+            yaw_delta = corrected_pose[3] - pose[3]
+            c, s = math.cos(yaw_delta), math.sin(yaw_delta)
+            points[:, :2] = (points[:, :2] - pose[:2]) @ [[c, s], [-s, c]] + corrected_pose[:2]
+            pose = corrected_pose
         ranges = None
         if pose is not None:
             ranges = np.hypot(points[:, 0]-pose[0], points[:, 1]-pose[1])
@@ -181,7 +192,9 @@ class Map:
                 self.latest_scan = (stamp, capture_points, pose)
             if self.tag_scans.maxlen and pose is not None:
                 q = odom.pose.pose.orientation
-                self.tag_scans.append((stamp, capture_points, pose, (q.x, q.y, q.z, q.w)))
+                c, s = math.cos(yaw_delta/2), self.axis_sign*math.sin(yaw_delta/2)
+                attitude = (c*q.x-s*q.y, c*q.y+s*q.x, c*q.z+s*q.w, c*q.w-s*q.z)
+                self.tag_scans.append((stamp, capture_points, pose, attitude))
             if self.capture_frames is not None and pose is not None and len(self.capture_frames) < 10:
                 local = capture_ranges <= self.search_radius+2
                 self.capture_frames.append((capture_points[local], capture_ranges[local], pose))
@@ -194,7 +207,8 @@ class Map:
             for key, idx in zip(map(tuple, keys), indices):
                 if self.stable_seconds and key not in self.cells:
                     span = self.pending.get(key)
-                    if span is None and len(self.pending)+len(self.cells) >= POINT_LIMIT:
+                    if (span is None and key not in self.reference_cells and
+                            len(self.pending)+len(self.cells)+len(self.reference_cells) >= POINT_LIMIT):
                         self.full = True
                         continue
                     first = span[0] if span and stamp-span[1] <= max_gap else stamp
@@ -202,7 +216,8 @@ class Map:
                         self.pending[key] = (first, stamp)
                         continue
                     del self.pending[key]
-                if len(self.cells) >= POINT_LIMIT and key not in self.cells:
+                if (len(self.cells)+len(self.reference_cells) >= POINT_LIMIT
+                        and key not in self.cells and key not in self.reference_cells):
                     self.full = True
                     continue
                 distance = ranges[idx] if ranges is not None else math.inf
@@ -212,18 +227,34 @@ class Map:
                     self.near_ranges[key] = distance
                 else:
                     self.near_ranges.pop(key, None)
-                if distance <= self.exclusion and self.exclusion:
+                if self.exclusion > self.min_range_xy and distance <= self.exclusion:
                     self.hidden.add(key)
                 else:
                     self.hidden.discard(key)
                 self.cells[key] = points[idx].copy()
+                self.reference_cells.pop(key, None)
             self.updated = time.monotonic()
             self.condition.notify_all()
             return True
 
+    def use_reference(self, cells, reference):
+        with self.lock:
+            # Measured voxels always take precedence, including masked returns.
+            cells = {key: p for key, p in cells.items() if key not in self.cells}
+            if len(self.cells)+len(cells) > POINT_LIMIT:
+                raise ValueError('A soma do mapa escolhido e da coleta excede o limite de pontos.')
+            self.reference_cells, self.reference = cells, reference
+
+    def dock_wall(self, key):
+        if key in self.dock_walls:
+            return self.dock_walls[key]
+        if self.reference.get('map_id') == key:
+            return self.reference.get('wall')
+
     def visible_points(self, preview=False):
         values = ([point for k, point in self.cells.items() if k not in self.hidden]
                   if self.hidden else list(self.cells.values()))
+        values.extend(self.reference_cells.values())
         if preview:
             values = values[::max(1, math.ceil(len(values)/DISPLAY_LIMIT))]
         return np.asarray(values, dtype='<f4').reshape(-1, 3)
@@ -270,7 +301,8 @@ class Map:
 
     def set_exclusion(self, radius):
         # Caller holds the map lock. Observations once made outside stay visible.
-        self.hidden = {key for key, distance in self.near_ranges.items() if radius and distance <= radius}
+        self.hidden = {key for key, distance in self.near_ranges.items()
+                       if radius > self.min_range_xy and distance <= radius}
         self.exclusion = radius
         self.collection = uuid.uuid4().hex
 
@@ -315,7 +347,7 @@ def saved_maps(folder):
     return [name for _, _, name in sorted(revisions, reverse=True)]
 
 
-def resume_live_map(live, folder, name):
+def resume_live_map(live, folder, name, *, filtered=False):
     """Resume a desktop handover only within the same running FAST-LIO session."""
     if not re.fullmatch(r'[0-9]{8}-[0-9]{6}-[0-9a-f]{8}(?:-id-[0-9]{1,6})?', name):
         raise ValueError('Cópia da coleta inválida')
@@ -324,6 +356,7 @@ def resume_live_map(live, folder, name):
     instance = estimator_instance()
     if (instance != track['fast_lio_instance'] or not instance.endswith(' true') or
             not 0 <= time.time()-track['checkpoint_time'] < 120 or
+            track.get('motion_filter', False) != filtered or
             meta['frame'] != 'camera_init' or meta['sign'] != live.axis_sign or
             meta['yaw'] != live.yaw_offset or meta['origin'] != live.lidar_origin.tolist() or
             track['radius'] != live.search_radius or meta['stable_seconds'] != live.stable_seconds):
@@ -397,13 +430,22 @@ def main():
     folder.mkdir(parents=True, exist_ok=True)
     profile = HERE.parent/'fast_lio_raspberry'/'config.yaml'
     mapping = yaml.safe_load(profile.read_text())['/**']['ros__parameters']['mapping']
-    live = Map(math.radians(args.frente_graus), args.montagem == 'invertida', mapping['extrinsic_T'],
-               args.raio, max_depth_below_lidar=WEB_MAP_DEPTH_BELOW_LIDAR_M,
-               min_range_xy=WEB_MAP_MIN_RANGE_XY_M, keep_tag_scans=args.navegar, stable_seconds=10.)
+    def new_map():
+        return Map(math.radians(args.frente_graus), args.montagem == 'invertida', mapping['extrinsic_T'],
+                   args.raio, max_depth_below_lidar=WEB_MAP_DEPTH_BELOW_LIDAR_M,
+                   min_range_xy=WEB_MAP_MIN_RANGE_XY_M, keep_tag_scans=args.navegar, stable_seconds=10.)
+
+    original, experiment = new_map(), new_map()
+    live = original
     resume = os.environ.pop('ROVER_MAPA_RETOMAR', '')
     session = resume_live_map(live, folder, resume) if resume else None
+    filtered_resume = os.environ.pop('ROVER_MAPA_RETOMAR_FILTRADO', '')
+    if filtered_resume:
+        if resume_live_map(experiment, folder, filtered_resume, filtered=True) != session:
+            raise ValueError('As coletas original e filtrada pertencem a sessões diferentes.')
+        live = experiment
     stream_ok = False
-    from mapa_salvo import SavedViews
+    from mapa_salvo import MapSelection, SavedViews
     saved_views = SavedViews(folder, live)
     restart_requested = threading.Event()
     tag_busy = False
@@ -437,15 +479,18 @@ def main():
             if path == '/':
                 self.send((HERE/'index.html').read_bytes(), 'text/html; charset=utf-8')
             elif path == '/status':
-                with live.lock:
+                with nav.lock, live.lock:
                     connected = has_live_data()
                     age = time.monotonic()-live.updated if live.updated else None
-                    status = dict(radius=args.raio, mounting=args.montagem, count=len(live.cells)-len(live.hidden),
+                    fusion = nav.mapping_filter
+                    status = dict(radius=args.raio, min_range_xy=live.min_range_xy, mounting=args.montagem, count=len(live.cells)-len(live.hidden)+len(live.reference_cells),
+                                  motion_filter=(live is experiment), filter_source=fusion.source,
+                                  filter_message=fusion.message, filter_weight=fusion.filter.model_weight,
+                                  live_reference=live.reference,
                                   pending_voxels=len(live.pending), age=age, full=live.full, collection=live.collection, tag_overlay=live.tag_overlay,
                                   exclusion=live.exclusion, capturing=live.capture_frames is not None)
                     status.update(pose=live.pose, pose_age=time.monotonic()-live.pose_time if live.pose else None,
                                   trail=list(live.trail))
-                with nav.lock, live.lock:
                     wait_reason = nav.pose_wait_reason()
                     status.update(nav_enabled=args.navegar, fresh=not wait_reason, pose_wait=wait_reason,
                                   ready=nav.ready, guided_wait=nav.guided_wait, goal=nav.goal,
@@ -455,7 +500,7 @@ def main():
                                   auto_result=nav.auto_result)
                     status['charging_gps_wait'] = nav.gps_wait_reason()
                     status.update(tag_busy=tag_busy, restarting=restarting, estimator_status=progress, error=error)
-                status.update(app='MapScan', live_connected=connected)
+                status.update(app='mapScan', live_connected=connected, map_selection=selection.view())
                 if not connected:
                     status.update(pose=None, tag_overlay=None, trail=[], route=[], ready=False, fresh=False)
                 status.update(files=saved_maps(folder),
@@ -475,13 +520,20 @@ def main():
                 try:
                     if not has_live_data():
                         raise ValueError('MapScan aguarda dados atuais da Raspberry.')
-                    result = saved_views.locate(path.split('/')[-1])
+                    result = saved_views.locate(path.split('/')[-1], selection.view()['revision'])
+                    if not has_live_data():
+                        raise ValueError('Sem comunicação recente com o rover.')
                     self.send(json.dumps(result,allow_nan=False).encode(), 'application/json')
                 except (ValueError, OSError, IndexError) as exc:
                     self.send(json.dumps(dict(pose=None, trail=[], message=str(exc))).encode(),
                               'application/json')
             elif path == '/live':
-                self.send(live.snapshot(True).tobytes() if has_live_data() else b'', 'application/octet-stream')
+                with nav.lock, live.lock:
+                    expected = self.headers.get('X-Rover-Collection', live.collection)
+                    # Browsers can display accumulated geometry while the current pose is unavailable.
+                    accumulated = self.headers.get('X-Rover-View') == 'acumulado'
+                    data = live.snapshot(True).tobytes() if expected == live.collection and (accumulated or has_live_data()) else b''
+                self.send(data, 'application/octet-stream')
             elif re.fullmatch(r'/saved/[0-9]{8}-[0-9]{6}-[0-9a-f]{8}(?:-id-[0-9]{1,6})?', path):
                 try:
                     points = load_points(folder/(path.split('/')[-1]+'.ply'))
@@ -492,9 +544,77 @@ def main():
                 self.send_error(404)
 
         def do_POST(self):
-            nonlocal restarting, progress, error, operation, expected_collection, tag_busy
+            nonlocal live, restarting, progress, error, operation, expected_collection, tag_busy
+            if self.path == '/filtro-movimento' and self.headers.get('X-Rover-Map') == 'filtro-movimento':
+                try:
+                    value = self.headers.get('X-Rover-Filter')
+                    if value not in ('on', 'off'):
+                        raise ValueError('Informe se o filtro deve estar ligado ou desligado.')
+                    with nav.lock, saved_views.lock, selection.condition, live.lock:
+                        if args.offline or self.headers.get('X-Rover-Collection') != live.collection:
+                            raise ValueError('Selecione a coleta ao vivo atual.')
+                        if (selection.current.get('name') and not selection.current.get('live')
+                                or restarting or nav.auto_busy or nav.goal or tag_busy or live.capture_frames is not None):
+                            raise ValueError('Volte à coleta ao vivo e aguarde o término da operação atual.')
+                        target = experiment if value == 'on' else original
+                        if target is not live:
+                            nav.mapping_enabled = target is experiment
+                            nav.mapping_filter.inputs.clear()
+                            nav.mapping_filter.restart()
+                            if target is experiment:
+                                # Resume only with fresh scans. Time spent paused cannot establish voxel stability.
+                                with experiment.lock:
+                                    experiment.pending.clear()
+                                    experiment.pose_samples.clear()
+                                    experiment.tag_scans.clear()
+                                    experiment.updated = experiment.latest_scan = experiment.pose = None
+                                    if not experiment.cells and not experiment.cloud_stamp:
+                                        experiment.set_exclusion(original.exclusion)
+                            live = nav.live = saved_views.live = target
+                            if selection.current.get('live'):
+                                selection.select('')
+                    self.send(b'OK', 'text/plain')
+                except ValueError as exc:
+                    self.send(str(exc).encode(), 'text/plain; charset=utf-8', 409)
+                return
+            if self.path == '/selecionar-mapa' and self.headers.get('X-Rover-Map') == 'selecionar':
+                name = self.headers.get('X-Rover-Revision', '')
+                if name and (not re.fullmatch(r'[0-9]{8}-[0-9]{6}-[0-9a-f]{8}(?:-id-[0-9]{1,6})?', name)
+                             or not (folder/(name+'.ply')).is_file()):
+                    self.send(b'Mapa indisponivel', 'text/plain', 404)
+                    return
+                self.send(json.dumps(selection.select(name)).encode(), 'application/json')
+                return
+            if self.path == '/usar-ao-vivo' and self.headers.get('X-Rover-Map') == 'usar-ao-vivo':
+                try:
+                    name = self.headers.get('X-Rover-Revision')
+                    revision = int(self.headers.get('X-Rover-Selection', ''))
+                    collection = self.headers.get('X-Rover-Collection')
+
+                    def check_selection():
+                        current = selection.view()
+                        if not name or (current['name'],current['revision']) != (name,revision) or current.get('live'):
+                            raise ValueError('O mapa selecionado mudou. Atualize a visualização.')
+                        if not has_live_data() or collection != live.collection:
+                            raise ValueError('Aguardando localização na coleta atual.')
+
+                    check_selection()
+                    cells, reference, received = saved_views.prepare_live(name, revision, collection)
+                    with nav.lock, selection.condition, live.lock:
+                        check_selection()
+                        if received is None or time.monotonic()-received >= LIVE_MAX_AGE:
+                            raise ValueError('A localização expirou. Aguarde a próxima varredura.')
+                        if tag_busy or restarting or error or nav.auto_busy or nav.goal is not None or live.capture_frames is not None:
+                            raise ValueError('Aguarde o término da operação em andamento.')
+                        live.use_reference(cells, reference)
+                        # Keep the selected revision and its pending station upload.
+                        selection.current['live'] = True
+                    self.send('Mapa incorporado à coleta ao vivo.'.encode(), 'text/plain; charset=utf-8')
+                except (ValueError, OSError, TypeError, KeyError, IndexError) as exc:
+                    self.send(str(exc).encode(), 'text/plain; charset=utf-8', 409)
+                return
             if self.path == '/clear-trail' and self.headers.get('X-Rover-Map') == 'clear-trail':
-                with live.lock:
+                with nav.lock, live.lock:
                     if args.offline or self.headers.get('X-Rover-Collection') != live.collection:
                         self.send('A coleta mudou ou está offline.'.encode(), 'text/plain; charset=utf-8', 409)
                         return
@@ -689,6 +809,7 @@ def main():
                             raise ValueError('Aguarde uma coleta estável')
                         charging = nav.charging_point(key, collection, body.get('xy'), body.get('gps'))
                         meta, points, track = nav.onboard.prepare(live, charging['xy'], collection, key=key)
+                        meta['motion_filter'] = track['motion_filter'] = live is experiment
                         meta['charging_point'] = charging
                         overlay = live.tag_overlay
                         if overlay and overlay['id'] == key and overlay['collection'] == collection:
@@ -702,11 +823,11 @@ def main():
                     return
                 with nav.lock, live.lock:
                     charging = nav.charging_point(key, collection, body.get('xy'), body.get('gps'))
-                    wall = live.dock_walls.get(key)
+                    wall = live.dock_wall(key)
                     overlay = live.tag_overlay
                     if wall is None and overlay and overlay.get('id') == key and overlay.get('collection') == collection:
                         wall = overlay.get('wall')
-                    track = dict(map_id=key, radius=args.raio, exclusion=live.exclusion, mounting=args.montagem,
+                    track = dict(map_id=key, motion_filter=live is experiment, radius=args.raio, exclusion=live.exclusion, mounting=args.montagem,
                                  docking=dict(goal=charging['xy'], charging_point=charging, wall=wall,
                                               approach_points=docking_points(charging['xy'], wall)),
                                  pose=live.pose, pose_stamp=live.pose_stamp, collection=live.collection,
@@ -729,6 +850,10 @@ def main():
 
     server = ThreadingHTTPServer(('127.0.0.1', args.porta), Handler)
     nav = Navigation(live,args)
+    nav.mapping_enabled = live is experiment
+    from envio_xy import RemoteOrders
+    remote = None if args.offline else nav.onboard or RemoteOrders(os.environ['ROVER_REMOTE'])
+    selection = MapSelection(folder, remote)
     stop = threading.Event()
 
     @contextmanager
@@ -765,16 +890,22 @@ def main():
             cloud = Subscriber(node, PointCloud2, '/lio_pi/cloud_registered', qos_profile=qos_profile_sensor_data)
             def on_odometry(msg):
                 if not waiting:
-                    live.odometry(msg)
+                    original.odometry(msg)
 
+            filter_collection = None
             def on_pair(cloud_msg, odom_msg):
-                nonlocal waiting, restarting, progress, error, session, stream_ok, last_pair
-                accepted = live.add(cloud_msg, odom_msg, start_collection=collection if waiting and reset_on_pair else None)
+                nonlocal waiting, restarting, progress, error, session, stream_ok, last_pair, filter_collection
+                reset_maps = waiting and reset_on_pair
+                new_session = session is not None and instance != session
+                reset_raw = reset_maps and (new_session or live is original)
+                accepted = original.add(cloud_msg, odom_msg, start_collection=original.collection if reset_raw else None)
                 if accepted:
                     last_pair = time.monotonic()
-                    if waiting:
-                        live.odometry(odom_msg)
-                        with nav.lock:
+                    with nav.lock:
+                        if reset_maps and (new_session or live is experiment):
+                            experiment.reset(experiment.collection, new_origin=True)
+                        if waiting:
+                            original.odometry(odom_msg)
                             session = instance
                             stream_ok = True
                             if not restart_requested.is_set():
@@ -783,6 +914,32 @@ def main():
                                 restarting = False
                                 error = ''
                             waiting = False
+                        if live is experiment:
+                            fusion = nav.mapping_filter
+                            if filter_collection != experiment.collection:
+                                fusion.restart()
+                                filter_collection = experiment.collection
+                            stamp = original.cloud_stamp
+                            raw = original.lidar_pose(odom_msg)
+                            # Only use destinations expressed in this FAST-LIO session.
+                            job = nav.onboard.view() if nav.onboard else {}
+                            active = (job.get('state') == 'executando' and job.get('online')
+                                      and 0 <= job.get('report_age_s', -1) < 3)
+                            same_frame = job.get('collection') in (original.collection, experiment.collection)
+                            goal = job.get('goal') if active and same_frame else None
+                            distance = job.get('distance') if active and not same_frame else None
+                            if goal is None and distance is None:
+                                for layer in (experiment, original):
+                                    overlay = layer.tag_overlay or {}
+                                    if overlay.get('collection') == layer.collection and overlay.get('destination'):
+                                        goal = overlay['destination'][:2]
+                                    else:
+                                        goal = layer.reference.get('goal')
+                                    if goal is not None:
+                                        break
+                            pose = fusion.pose(stamp, raw, goal, distance)
+                            if pose is not None and experiment.add(cloud_msg, odom_msg, corrected_pose=pose):
+                                experiment.odometry(odom_msg, pose)
 
             odom.registerCallback(on_odometry)
             pairs = TimeSynchronizer([cloud, odom], 12)
@@ -790,13 +947,15 @@ def main():
             publisher = node.create_publisher(PointCloud2, '/lio_pi/map_pc', qos_profile_sensor_data)
 
             def publish_map():
-                if not has_live_data() or not publisher.get_subscription_count():
+                if not publisher.get_subscription_count():
                     return
-                points = live.snapshot(preview=True)
-                # Undo the web view's Rx(pi) to publish in the original FAST-LIO frame.
-                points[:, 1:] *= live.axis_sign
+                with nav.lock, live.lock:
+                    if not has_live_data():
+                        return
+                    points = live.snapshot(preview=True)
+                    points[:, 1:] *= live.axis_sign
+                    stamp_ns = round(live.cloud_stamp * 1e9)
                 header = Header(frame_id='camera_init')
-                stamp_ns = round(live.cloud_stamp * 1e9)
                 header.stamp.sec, header.stamp.nanosec = divmod(stamp_ns, 10**9)
                 publisher.publish(create_cloud_xyz32(header, points))
 
@@ -820,7 +979,7 @@ def main():
 
     def acquisition():
         nonlocal restarting, progress, error
-        archived_collection = None
+        archived_collections = set()
         action = 'initial'
         start_needed = not resume
         collection = live.collection
@@ -850,25 +1009,31 @@ def main():
                     start_needed = False
                 if action == 'estimator':
                     with nav.lock:
-                        live.reset(live.collection, new_origin=True)
+                        for layer in (original, experiment):
+                            layer.reset(layer.collection, new_origin=True)
+                        nav.mapping_filter.inputs.clear()
+                        nav.mapping_filter.restart()
                         error = ''
                         progress = 'FAST-LIO reiniciado. Aguardando nova odometria e nuvem…'
                 instance = estimator_instance()
                 if not instance.endswith(' true'):
                     raise ValueError('O contêiner FAST-LIO está parado na Raspberry.')
-                with live.lock:
+                with nav.lock:
                     collection = live.collection
-                    if (session is not None and instance != session and action != 'estimator'
-                            and collection != archived_collection and (live.cells or live.trail)):
-                        archive = folder/'backups'
-                        archive.mkdir(exist_ok=True)
-                        points = live.visible_points()
-                        name = save_map(archive, points) if len(points) else 'percurso-'+collection
-                        track = dict(collection=collection, trail=live.trail, pose=live.pose,
-                                     tag_overlay=live.tag_overlay, mounting=args.montagem,
-                                     radius=live.search_radius, exclusion=live.exclusion)
-                        (archive/(name+'.json')).write_text(json.dumps(track))
-                        archived_collection = collection
+                    if session is not None and instance != session and action != 'estimator':
+                        for layer in (original, experiment):
+                            with layer.lock:
+                                if layer.collection in archived_collections or not (layer.cells or layer.trail):
+                                    continue
+                                archive = folder/'backups'
+                                archive.mkdir(exist_ok=True)
+                                points = layer.visible_points()
+                                name = save_map(archive, points) if len(points) else 'percurso-'+layer.collection
+                                track = dict(collection=layer.collection, trail=layer.trail, pose=layer.pose,
+                                             tag_overlay=layer.tag_overlay, mounting=args.montagem, motion_filter=layer is experiment,
+                                             radius=layer.search_radius, exclusion=layer.exclusion)
+                                (archive/(name+'.json')).write_text(json.dumps(track))
+                                archived_collections.add(layer.collection)
                 receive(action, collection, instance)
             except Exception as exc:
                 with nav.lock:
@@ -896,6 +1061,7 @@ def main():
         pass
     finally:
         stop.set()
+        selection.close()
         nav.close()
         if worker:
             worker.join(5)

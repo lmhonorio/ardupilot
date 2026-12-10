@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" font-family="Helvetica, Arial, 'Liberation Sans', FreeSans, sans-serif">
+  <rect width="1600" height="900" fill="#F3F5F9"/>
+  <rect width="1600" height="124" fill="#0B2545"/>
+  <rect y="124" width="1600" height="5" fill="#F4A259"/>
+  <text x="60" y="66" font-size="40" font-weight="bold" fill="#FFFFFF">Mission Manager: comandos, segurança e concorrência</text>
+  <text x="60" y="102" font-size="20" fill="#A9C4E0">Como os pedidos são aceitos, como as manobras são protegidas e como os processos não colidem</text>
+
+  <!-- Coluna 1: serviços -->
+  <g>
+    <rect x="60" y="170" width="460" height="560" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="60" y="170" width="460" height="6" rx="3" fill="#0B2545"/>
+    <text x="84" y="216" font-size="24" font-weight="bold" fill="#0B2545">Serviços e acompanhamento</text>
+    <g fill="#0B2545">
+      <circle cx="90" cy="256" r="5"/>
+      <circle cx="90" cy="320" r="5"/>
+      <circle cx="90" cy="384" r="5"/>
+      <circle cx="90" cy="448" r="5"/>
+      <circle cx="90" cy="536" r="5"/>
+    </g>
+    <g font-size="17" fill="#1F2D3D">
+      <text x="108" y="262">Serviços: start_file, start, dock, bind,</text>
+      <text x="108" y="286">reconcile e cancel.</text>
+      <text x="108" y="326">success=true significa pedido aceito,</text>
+      <text x="108" y="350">não conclusão da missão.</text>
+      <text x="108" y="390">O resultado aparece no tópico de status</text>
+      <text x="108" y="414">e no arquivo events.jsonl.</text>
+      <text x="108" y="454">O vínculo do último waypoint com a</text>
+      <text x="108" y="478">estação usa hash SHA-256 da missão e é</text>
+      <text x="108" y="502">verificado antes de comandar a entrada.</text>
+      <text x="108" y="542">Conclusão de recarga não cria missão nova.</text>
+    </g>
+  </g>
+
+  <!-- Coluna 2: segurança -->
+  <g>
+    <rect x="570" y="170" width="460" height="560" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="570" y="170" width="460" height="6" rx="3" fill="#C0392B"/>
+    <text x="594" y="216" font-size="24" font-weight="bold" fill="#0B2545">Segurança de manobras</text>
+    <g fill="#C0392B">
+      <circle cx="600" cy="256" r="5"/>
+      <circle cx="600" cy="320" r="5"/>
+      <circle cx="600" cy="384" r="5"/>
+      <circle cx="600" cy="472" r="5"/>
+      <circle cx="600" cy="536" r="5"/>
+    </g>
+    <g font-size="17" fill="#1F2D3D">
+      <text x="618" y="262">DOCK_LOCK bloqueia o modo AUTO durante</text>
+      <text x="618" y="286">entrada, estacionamento, carga e saída.</text>
+      <text x="618" y="326">A liberação exige confirmação externa</text>
+      <text x="618" y="350">completa.</text>
+      <text x="618" y="390">Sinalização só em nível de aplicação.</text>
+      <text x="618" y="414">Comandos de relé e de função auxiliar</text>
+      <text x="618" y="438">foram avaliados e descartados.</text>
+      <text x="618" y="478">Falhas de protocolo ou de movimento levam</text>
+      <text x="618" y="502">a FALHA ou a HOLD.</text>
+      <text x="618" y="542">Parada, HOLD ou saída com falha não</text>
+      <text x="618" y="566">autorizam o modo AUTO.</text>
+    </g>
+  </g>
+
+  <!-- Coluna 3: concorrência e tempo -->
+  <g>
+    <rect x="1080" y="170" width="460" height="560" rx="14" fill="#FFFFFF" stroke="#D5DCE6"/>
+    <rect x="1080" y="170" width="460" height="6" rx="3" fill="#2E6DA4"/>
+    <text x="1104" y="216" font-size="24" font-weight="bold" fill="#0B2545">Concorrência e tempo</text>
+    <g fill="#2E6DA4">
+      <circle cx="1110" cy="256" r="5"/>
+      <circle cx="1110" cy="344" r="5"/>
+      <circle cx="1110" cy="408" r="5"/>
+      <circle cx="1110" cy="472" r="5"/>
+    </g>
+    <g font-size="17" fill="#1F2D3D">
+      <text x="1128" y="262">O processo principal é o único comandante</text>
+      <text x="1128" y="286">MAVLink. Os workers de LiDAR e QR apenas</text>
+      <text x="1128" y="310">calculam; não enviam comandos.</text>
+      <text x="1128" y="350">Relógios sincronizados pelo TIMESYNC do</text>
+      <text x="1128" y="374">MAVLink, sem misturar fontes de tempo.</text>
+      <text x="1128" y="414">Bateria simulada por padrão; a carga física</text>
+      <text x="1128" y="438">não é modelada.</text>
+      <text x="1128" y="478">Não rodar controlador de docking</text>
+      <text x="1128" y="502">independente junto com o Mission Manager.</text>
+    </g>
+  </g>
+
+  <rect x="60" y="756" width="1480" height="60" rx="12" fill="#0B2545"/>
+  <text x="800" y="792" font-size="19" fill="#FFFFFF" text-anchor="middle">Antes de qualquer teste com o rover, confirme que apenas um controlador de docking está ativo.</text>
+
+  <line x1="60" y1="858" x2="1540" y2="858" stroke="#C9D2DF" stroke-width="1"/>
+  <text x="60" y="882" font-size="14" fill="#5B6B7F">Arquitetura do rover · síntese da documentação de tutoriais</text>
+  <text x="1540" y="882" font-size="14" fill="#5B6B7F" text-anchor="end">5 / 10</text>
+</svg>

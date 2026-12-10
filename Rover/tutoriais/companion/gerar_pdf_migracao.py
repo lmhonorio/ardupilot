@@ -43,12 +43,12 @@ for page_no,page in enumerate(document.split('<!-- page -->')):
         if code is not None:code.append(line);continue
         if not line.strip():continue
         if line.startswith('!['):
-            asset=re.fullmatch(r'!\[[^\]]+\]\((arquitetura_migracao|perfis_migracao)\.svg\)',line)
+            asset=re.fullmatch(r'!\[[^\]]+\]\((?:\.\./infograficos/)?(arquitetura_migracao|perfis_migracao)\.svg\)',line)
             if not asset:
                 raise ValueError(f'Figura desconhecida: {line}')
             name=asset.group(1)
             figure=arquitetura() if name=='arquitetura_migracao' else perfis()
-            renderSVG.drawToFile(figure,str(root/(name+'.svg')))
+            renderSVG.drawToFile(figure,str(root.parent/'infograficos'/(name+'.svg')))
             story.append(figure)
             continue
         style='body'

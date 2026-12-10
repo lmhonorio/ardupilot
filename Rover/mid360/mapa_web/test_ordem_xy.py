@@ -139,10 +139,17 @@ class OrdemXY(unittest.TestCase):
             self.assertEqual(ordem_xy.status()['state'], 'livre')
             reply = ordem_xy.activate_saved(live)
             command, cloud = ordem_xy.decode((Path(folder)/(reply['id']+'.xy')).read_bytes())
-            np.testing.assert_allclose(command['goal'], [4,6.5])
+            np.testing.assert_allclose(command['goal'], [4,6.7])
             np.testing.assert_allclose(cloud, np.c_[4-self.map[:,1],5+self.map[:,0],1+self.map[:,2]], atol=1e-6)
             self.assertEqual(command['reference_sha256'], digest)
-            np.testing.assert_allclose(command['approach_points'], [[4,4.5],[4,5.5],[4,6.5]])
+            prior_wall, prior_cloud = ordem_xy.previous_dock_geometry(0, digest)
+            self.assertEqual(prior_wall, live['wall'])
+            np.testing.assert_array_equal(prior_cloud, cloud)
+            self.assertIsNone(ordem_xy.previous_dock_geometry(1, digest))
+            self.assertIsNone(ordem_xy.previous_dock_geometry(0, '0'*64))
+            with self.assertRaisesRegex(ValueError, 'mudou'):
+                ordem_xy.prepared_reference(dict(live, reference_sha256='0'*64))
+            np.testing.assert_allclose(command['approach_points'], [[4,3.7],[4,5.7],[4,6.7]])
 
             # A saved charging point follows the same rigid transform as the cloud.
             for gps in [dict(source='unavailable', latitude=None, longitude=None),
@@ -153,7 +160,7 @@ class OrdemXY(unittest.TestCase):
                 target, _ = ordem_xy.prepared_reference(live)
                 np.testing.assert_allclose(target['goal'], [4.,6.5])
                 self.assertIsNone(target['home_gps']['latitude'])
-                for p, length in zip(target['approach_points'], [2,1,0]):
+                for p, length in zip(target['approach_points'], [3,1,0]):
                     self.assertAlmostEqual(math.dist(p, target['goal']), length)
                     if length:
                         self.assertAlmostEqual(p[0], 4)
@@ -164,17 +171,25 @@ class OrdemXY(unittest.TestCase):
         center = np.array([5., 3.])
         outward, across = np.array([.8,-.6]), np.array([.6,.8])
         wall = dict(center=[*center, .4], across=[*across,0.])
-        for source, depth in [('apriltag', .5), ('manual', .37)]:
+        for source, depth in [('apriltag', .3), ('manual', .37)]:
             old = (center + .37*outward - .10*across).tolist()
             meta = ordem_xy.station_geometry(dict(charging_point=dict(source=source, xy=old), wall=wall))
-            for point, offset in zip(meta['approach_points'], [2.,1.,0.]):
+            for point, offset in zip(meta['approach_points'], [3.,1.,0.]):
                 np.testing.assert_allclose(point, center+(depth+offset)*outward, atol=1e-12)
             entry = Percurso(meta['goal'], wall)
             reverse = SaidaDock(meta['goal'], wall)
             np.testing.assert_allclose(entry.arrival.goal, meta['goal'])
             np.testing.assert_allclose(reverse.charge, meta['goal'])
-            np.testing.assert_allclose(reverse.points[-1], center+(depth+3.)*outward)
+            np.testing.assert_allclose(reverse.points[-1], center+(depth+4.)*outward)
         np.testing.assert_allclose(Percurso(old, None).arrival.goal, old)
+
+    def test_atualizar_destino_da_tag_e_idempotente(self):
+        wall = dict(center=[2.,0.,.4], across=[0.,-1.,0.])
+        charge = dict(source='apriltag', xy=[1.5,0.], gps=dict(latitude=-22., longitude=-43.))
+        current = ordem_xy.station_geometry(dict(wall=wall, goal=charge['xy'], charging_point=charge))
+        np.testing.assert_allclose(current['goal'], [1.7,0.])
+        self.assertIsNone(current['charging_point']['gps']['latitude'])
+        self.assertEqual(ordem_xy.station_geometry(current),current)
 
     def test_entrada_a_partir_de_varios_rumos(self):
         from localizacao_xy import Percurso
@@ -183,7 +198,7 @@ class OrdemXY(unittest.TestCase):
                 pose = [x,y,0.,yaw]
                 path = Percurso([0.,0.], dict(center=[.5,0.,.4], across=[0,-1,0]))
                 visited = []
-                first = 0 if x < -2. else 1
+                first = 0 if x <= -3. else 2
                 for tick in range(4000):
                     index = first if tick == 0 else path.index
                     v,w,d,done = path.step(pose, tick*.05)
@@ -197,9 +212,10 @@ class OrdemXY(unittest.TestCase):
                     pose[1] += v*math.sin(pose[3])*.05
                     pose[3] += w*.05
                 self.assertTrue(done)
-                self.assertEqual([i for i, _ in visited], list(range(first,2)))
-                self.assertTrue(all(d<=.12 for _,d in visited))
-                self.assertLessEqual(d,.02)
+                self.assertEqual([i for i, _ in visited], ([0] if first == 0 else []))
+                self.assertTrue(all(d <= .20 for i,d in visited))
+                self.assertLessEqual(d,.05)
+                self.assertLessEqual(abs(math.remainder(pose[3],2*math.pi)), math.radians(3.))
         with self.assertRaisesRegex(ValueError, 'eixo'):
             Percurso([0.,0.], dict(center=[0.,0.,.4], across=[0,-1,0]))
 
@@ -209,7 +225,7 @@ class OrdemXY(unittest.TestCase):
         wall = dict(center=[8.,3.,0.], across=[.6,.8,0.])
         outward, lateral = np.array([.8,-.6]), np.array([.6,.8])
         goal = np.array(wall['center'][:2]) + .5*outward + .2*lateral
-        for offset, expected in [(.10,0), (0.,1), (-.10,1)]:
+        for offset, expected in [(.10,0), (0.,2), (-.10,2)]:
             path = Percurso(goal, wall)
             p2 = np.array(path.points[0])
             # The lateral displacement keeps the rover outside the waypoint acceptance disk.
@@ -219,6 +235,275 @@ class OrdemXY(unittest.TestCase):
             other_side = p2 + (-.2 if expected == 0 else .2)*outward + 2*lateral
             path.step([*other_side,0.,0.], 1.1)
             self.assertEqual(path.index, expected)
+
+    def test_segue_segmento_desde_p2_com_atraso_e_desvio_lateral(self):
+        from collections import deque
+        from localizacao_xy import Percurso
+        for heading in (0., 1.7, -3.12):
+            axis = np.array([math.cos(heading), math.sin(heading)])
+            left = np.array([-axis[1], axis[0]])
+            goal = np.array([2., -4.])
+            wall = dict(center=[*(goal+.2*axis), .4], across=[*(-left), 0.])
+            for sign in (-1, 1):
+                with self.subTest(heading=heading, sign=sign):
+                    route = Percurso(goal, wall)
+                    xy = goal - 3.03*axis + sign*.12*left
+                    yaw = heading + sign*math.radians(3.)
+                    delay = deque([(0., 0.)]*2)
+                    speed = turn = 0.
+                    p1_error = None
+                    disturbed = False
+                    for tick in range(650):
+                        v,w,_,done = route.step([*xy,0.,yaw], tick*.2)
+                        if (xy-goal) @ axis >= -1. and p1_error is None:
+                            p1_error = abs((xy-goal) @ left)
+                        if not disturbed and (xy-goal) @ axis > -.8:
+                            xy += sign*.035*left
+                            disturbed = True
+                        if done:
+                            break
+                        delay.append((v,w))
+                        v,w = delay.popleft()
+                        speed += .40*((v if v >= .024 else 0.) - speed)
+                        turn += .40*((w if abs(w) >= (.009 if speed>.008 else .19) else 0.) - turn)
+                        yaw += .2*turn
+                        xy += .2*speed*np.array([math.cos(yaw),math.sin(yaw)])
+                    self.assertTrue(done and disturbed)
+                    self.assertIsNotNone(route.p2_heading_error_deg)
+                    self.assertLess(p1_error,.02)
+                    self.assertLessEqual(math.dist(xy,goal),.05)
+                    self.assertLessEqual(abs(yaw-heading),math.radians(3.))
+
+    def test_p1_e_referencia_sem_portao_de_passagem(self):
+        from localizacao_xy import Percurso
+        for side in (-.30,.30):
+            route = Percurso([0.,0.], dict(center=[.2,0.,.4], across=[0.,-1.,0.]))
+            for i,x in enumerate(np.arange(-1.01,-.69,.01)):
+                yaw = math.atan2(-side,.32)
+                v,w,d,done = route.step([x,side,0.,yaw],i*.2)
+                self.assertEqual(route.index,2)
+                self.assertEqual(route.stage,'segmento P2 → destino')
+                self.assertGreater(v,0.)
+                self.assertAlmostEqual(d,math.hypot(x,side))
+                self.assertFalse(done)
+
+    def test_meia_velocidade_pelo_raio_xy_do_destino_do_dock(self):
+        from localizacao_xy import Aproximacao, Percurso
+        wall = dict(center=[.2, 0., .4], across=[0., -1., 0.])
+        for x, expected in [(-2.,.12),(-1.99,.06)]:
+            path = Percurso([0.,0.],wall)
+            self.assertAlmostEqual(path.step([x,0.,0.,0.],0.)[0],expected)
+        for x, yaw in [(-.5, .1), (-.045, .03), (-.008, .14)]:
+            path = Percurso([0., 0.], wall)
+            path.index = 2
+            path.choose_start = False
+            nominal = Aproximacao([0., 0.], wall['center'], docking=True)
+            pose = [x, 0., 0., yaw]
+            v, w, distance, done = path.step(pose, 0.)
+            nv, nw, nd, complete = nominal.step(pose, 0.)
+            self.assertEqual((w, distance, done), ((nw if abs(x)<=.05 else .5*nw), nd, complete))
+            self.assertGreaterEqual(v, .5*nv)
+            self.assertLessEqual(v, .04)
+            if x == -.008:
+                self.assertEqual(v, 0.)
+
+    def test_piso_de_avanco_na_pose_em_que_o_rover_travou(self):
+        from localizacao_xy import Percurso
+        wall = dict(center=[4.61902638, -.30728854, .14], across=[-.03241054, -.99947464, 0.])
+        path = Percurso([4.41913145, -.30080643], wall)
+        pose = [2.57048890, -.27348694, .01, -.35204162]
+        v, w, distance, _ = path.step(pose, 0.)
+        self.assertEqual(path.index, 2)
+        self.assertAlmostEqual(distance, math.dist(pose[:2],path.points[-1]))
+        self.assertAlmostEqual(v, .05)
+        self.assertGreater(w, 0.)
+        pose[3] -= math.radians(30.)
+        self.assertEqual(path.step(pose, .1)[0], 0.)
+
+    def test_p2_exige_posicao_e_rumo_estavel_no_eixo(self):
+        from localizacao_xy import Percurso
+        # Face west; verify the shortest turn across +pi/-pi and re-entry after drifting away.
+        wall = dict(center=[-.2, 0., .4], across=[0., 1., 0.])
+        path = Percurso([0., 0.], wall)
+        def sample(x, yaw, t):
+            return path.step([x, 0., 0., math.radians(yaw)], t)
+        for i in range(9):
+            v, w, _, _ = sample(3.01, -168., i*.1)
+            self.assertEqual(v, 0.)
+            self.assertTrue(-.225 <= w < 0.)
+        self.assertIsNone(path.p2_heading_error_deg)
+        sample(3.01, -179.6, .9)
+        sample(3.01, -179.6, 1.2)
+        sample(3.22, -179.6, 1.3)
+        self.assertFalse(path.aligning_p2)
+        for t in (1.4, 1.7, 2.4, 2.6, 2.8):
+            self.assertEqual(sample(3.01, -179.6, t)[:2], (0., 0.))
+            self.assertEqual(path.stage, 'alinhar em P2')
+        self.assertGreater(sample(3.01, -179.6, 3.)[0], 0.)
+        self.assertEqual(path.index, 2)
+        self.assertAlmostEqual(path.p2_heading_error_deg, -.4)
+
+    def test_passagem_p2_p1_e_precisao_final(self):
+        from localizacao_xy import Percurso
+        path = Percurso([0.,0.],dict(center=[.2,0.,0.],across=[0.,-1.,0.]))
+        for t in (0., .2, .4, .6):
+            path.step([-3.17,0.,0.,math.radians(1.87)], t)
+        self.assertEqual(path.index, 2)
+        path.step([-1.16,0.,0.,0.], .8)
+        self.assertEqual(path.index, 2)
+        path.step([-1.14,0.,0.,0.], 1.)
+        self.assertEqual(path.index, 2)
+        for t in (1.2, 1.4, 1.6, 1.8, 2.):
+            self.assertFalse(path.step([-.04,0.,0.,0.], t)[3])
+
+    def test_pulso_calibrado_de_p2_e_frenagem(self):
+        import json
+        from localizacao_xy import Percurso, load_p2_calibration
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp)/'giro_p2.json'
+            self.assertEqual(load_p2_calibration(cfg), {})
+            cfg.write_text(json.dumps({'direita': {'comando_deg_s': 20.01, 'pulso_max_s': 2.5}}))
+            with self.assertRaises(ValueError):
+                load_p2_calibration(cfg)
+            cfg.write_text(json.dumps({side: {'comando_deg_s': 20., 'pulso_max_s': 2.5}
+                                       for side in ('direita', 'esquerda')}))
+            wall = dict(center=[.2,0.,0.], across=[0.,-1.,0.])
+            for yaw in (-18., -12., 12., 18.):
+                path = Percurso([0.,0.],wall,p2_calibration=load_p2_calibration(cfg))
+                pose = [-3.,0.,0.,math.radians(yaw)]
+                self.assertEqual(path.step(pose,1.)[:2], (0.,0.))
+                self.assertEqual(path.step(pose,1.2)[:2], (0.,math.copysign(math.radians(20.),-yaw)))
+            path = Percurso([0.,0.],dict(center=[.2,0.,0.], across=[0.,-1.,0.]),
+                            p2_calibration=load_p2_calibration(cfg))
+        def point(stamp,yaw):
+            return path.step([-3.,0.,0.,math.radians(yaw)],stamp)[:2]
+        self.assertEqual(point(1.,12.),(0.,0.))
+        self.assertEqual(point(1.2,12.),(0.,-math.radians(20.)))
+        self.assertEqual(point(1.4,1.5),(0.,0.))
+        for t in [1.6,1.8,2.,2.2,2.4,2.6]:
+            self.assertEqual(point(t,.8),(0.,0.))
+        self.assertGreater(point(2.8,.8)[0],0.)
+        self.assertEqual(path.index,2)
+
+    def test_p2_na_pose_da_interrupcao_com_atrito_e_ruido_de_registro(self):
+        from collections import deque
+        from localizacao_xy import Percurso
+        wall = dict(center=[.2,0.,0.], across=[0.,-1.,0.])
+        floor = math.radians(20.)
+        for side in (-1, 1):
+            for deadband, peak in ((19.,20.), (21.,22.), (23.,24.)):
+                with self.subTest(side=side, deadband=deadband):
+                    path = Percurso([0.,0.],wall,p2_calibration={i:(floor,2.5) for i in (-1,1)})
+                    yaw = side*math.radians(10.17247)
+                    delay = deque([0.]*2)
+                    rate = max_command = 0.
+                    for tick in range(150):
+                        registered = yaw + (-1)**tick * math.radians(.24)
+                        v,w,_,_ = path.step([-3.14,-.04,0.,registered], tick*.2, motion_yaw=yaw)
+                        if path.index == 2:
+                            break
+                        self.assertEqual(v,0.)
+                        max_command = max(max_command, abs(w))
+                        delay.append(w)
+                        applied = delay.popleft()
+                        rate += .4*((.25*applied if abs(applied)>=math.radians(deadband) else 0.)-rate)
+                        yaw += rate*.2
+                    self.assertEqual(path.index,2)
+                    self.assertAlmostEqual(math.degrees(max_command),peak)
+                    self.assertLessEqual(abs(path.p2_heading_error_deg),10.)
+
+    def test_p2_sem_resposta_limita_pulso_e_descarta_reforco_apos_lacuna(self):
+        from localizacao_xy import Percurso
+        floor = math.radians(20.)
+        path = Percurso([0.,0.],dict(center=[.2,0.,0.], across=[0.,-1.,0.]),
+                        p2_calibration={i:(floor,2.5) for i in (-1,1)})
+        pose = [-3.14,0.,0.,math.radians(-12.)]
+        peak = max(path.step(pose,tick*.2)[1] for tick in range(100))
+        self.assertAlmostEqual(math.degrees(peak),24.)
+        self.assertEqual(path.index,0)
+        self.assertEqual(path.step(pose,23.)[:2],(0.,0.))
+        self.assertAlmostEqual(path.step(pose,23.2)[1],floor)
+
+    def test_alinha_em_p2_com_atrito_e_atraso_de_acionamento(self):
+        from collections import deque
+        from localizacao_xy import Percurso
+        path = Percurso([0., 0.], dict(center=[.2, 0., .4], across=[0., -1., 0.]))
+        dt, yaw, rate = .05, math.radians(19.), 0.
+        pending = deque([0.] * 8)  # atraso de 0,4 s no atuador
+        for tick in range(600):
+            v, w, _, _ = path.step([-3., 0., 0., yaw], tick*dt)
+            if path.index == 2:
+                break
+            self.assertEqual(v, 0.)
+            self.assertLessEqual(abs(w), .225)
+            pending.append(w)
+            applied = pending.popleft()
+            target = 1.5*applied if abs(applied) >= .06 else 0.
+            rate += (target-rate)*dt/.65
+            yaw += rate*dt
+        self.assertEqual(path.index, 2)
+        self.assertLessEqual(abs(math.degrees(yaw)), 10.)
+        self.assertAlmostEqual(path.p2_heading_error_deg, -math.degrees(yaw))
+
+    def test_ultima_perna_com_atrito_na_pose_que_parou_a_80_cm(self):
+        from collections import deque
+        from localizacao_xy import Aproximacao
+        # Station axes, translated and rotated from the recorded FAST-LIO pose.
+        dt = .2
+        for side in (-1, 1):
+            for delay, gain, rolling_deadband in [(0,1.,0.), (2,.75,.010), (3,1.25,.018)]:
+                with self.subTest(side=side, delay=delay):
+                    ctl = Aproximacao([0.,0.], [.20,0.], docking=True)
+                    x, y, yaw = -.8004095, side*.0585618, side*math.radians(4.08)
+                    pending = deque([(0.,0.)]*delay)
+                    speed = turn = 0.
+                    for tick in range(300):
+                        v,w,dist,done = ctl.step([x,y,0.,yaw], tick*dt, speed_scale=.5)
+                        if tick == 0:
+                            self.assertGreaterEqual(v,.03)
+                            self.assertLess(side*w,0.)
+                        if done:
+                            break
+                        self.assertTrue(0. <= v <= .06)
+                        self.assertLessEqual(abs(w),.225)
+                        self.assertLess(abs(y),.08)
+                        pending.append((v,w))
+                        v,w = pending.popleft()
+                        speed += .35*((v if v >= .024 else 0.)-speed)
+                        dead = rolling_deadband if speed > .008 else .19
+                        turn += .35*((gain*w if abs(w)>=dead else 0.)-turn)
+                        yaw += dt*turn
+                        x += dt*speed*math.cos(yaw)
+                        y += dt*speed*math.sin(yaw)
+                    self.assertTrue(done)
+                    self.assertLessEqual(dist,.05)
+                    self.assertLessEqual(abs(yaw),math.radians(3.))
+
+    def test_interceptacao_nao_forca_avanco_fora_da_faixa(self):
+        from localizacao_xy import Aproximacao
+        for x,y,yaw in [(-.8,.15,5.), (-.8,.058,24.), (-.09,.04,7.)]:
+            ctl = Aproximacao([0.,0.], [.20,0.], docking=True)
+            self.assertEqual(ctl.step([x,y,0.,math.radians(yaw)], 0., speed_scale=.5)[0],0.)
+
+    def test_entrada_lenta_com_atrito_e_inercia(self):
+        from localizacao_xy import Percurso
+        wall = dict(center=[.2, 0., .4], across=[0., -1., 0.])
+        for deadband in (0., .012, .016, .020, .025, .030):
+            with self.subTest(deadband=deadband):
+                path = Percurso([0., 0.], wall)
+                x, speed, dt = -1., 0., .05
+                for tick in range(1800):
+                    v, w, _, done = path.step([x, 0., 0., 0.], tick*dt)
+                    self.assertGreaterEqual(v, 0.)
+                    self.assertLessEqual(v, .06)
+                    self.assertEqual(w, 0.)
+                    speed += .2*((v if v >= deadband else 0.) - speed)
+                    x += dt*speed
+                    self.assertLessEqual(x, 0.)
+                    if done:
+                        break
+                self.assertTrue(done)
+                self.assertLessEqual(abs(x), .05)
 
     def test_sobrescrever_mapa_preserva_referencia_calibrada(self):
         wall = dict(center=[2,0,.4], across=[0,-1,0], up=[0,0,1], width_m=1., height_m=.8)
@@ -274,7 +559,7 @@ class OrdemXY(unittest.TestCase):
                     self.assertEqual(local['charging_point'], charge)
                     self.assertEqual(target['charging_point'], charge)
                     self.assertEqual(target['goal'], xy)
-                    expected = [[0.,3.],[1.,3.],xy] if 'wall' in saved else [xy]
+                    expected = [[-1.,3.],[1.,3.],xy] if 'wall' in saved else [xy]
                     self.assertEqual(local['approach_points'], expected)
                     self.assertEqual(target['approach_points'], expected)
                 self.assertEqual(ordem_xy.status()['state'], 'livre')
@@ -294,6 +579,55 @@ class OrdemXY(unittest.TestCase):
             else:
                 with self.assertRaisesRegex(ValueError,'fora da tolerância'):
                     control.step([final,0.,0.,0.],3.2)
+
+    def test_chegada_e_hold_exigem_posicao_e_rumo_simultaneos(self):
+        from localizacao_xy import ParadaXY, Aproximacao
+        for x, degrees, accepted in ((.05,3.,True),(.05,-3.,True),(.0501,0.,False),
+                                     (.01,3.01,False),(.01,-3.01,False)):
+            check = ParadaXY(docking=True)
+            yaw = math.radians(degrees)
+            for t in (0.,.4,.8):
+                self.assertFalse(check.observe([0.,x],x,t,yaw))
+            if accepted:
+                self.assertTrue(check.observe([0.,x],x,1.2,yaw))
+            else:
+                with self.assertRaisesRegex(ValueError,'fora da tolerância'):
+                    check.observe([0.,x],x,1.2,yaw)
+        for sign in (-1,1):
+            floor = math.radians(20.)
+            ctl = Aproximacao([0.,0.],[.3,0.],docking=True,
+                              calibration={i:(floor,2.5) for i in (-1,1)})
+            yaw = math.radians(7.)*sign
+            for tick in range(150):
+                v,w,_,done = ctl.step([0.,.035,0.,yaw],tick*.2,speed_scale=.5,motion_yaw=yaw)
+                self.assertEqual(v,0.)
+                if done:
+                    break
+                if abs(w)>=floor:
+                    yaw += .2*.3*w
+            self.assertTrue(done)
+            self.assertLessEqual(abs(yaw),math.radians(3.))
+
+    def test_avanco_depois_de_p1_com_margem_para_tracao(self):
+        from localizacao_xy import Percurso
+        wall = dict(center=[.3,0.,0.],across=[0.,-1.,0.])
+        speeds = [Percurso([0.,0.],wall).step([x,0.,0.,0.],0.)[0]
+                  for x in (-1.01,-1.,-.95,-.8,-.75,-.6,-.4)]
+        self.assertEqual(speeds,sorted(speeds,reverse=True))
+        self.assertAlmostEqual(speeds[-1],.035)
+        self.assertGreater(speeds[0],speeds[-1])
+
+    def test_pose_da_parada_em_p2_agora_libera_segmento(self):
+        from localizacao_xy import Percurso
+        for degrees in (-10.,-4.17247,4.17247,10.):
+            route = Percurso([0.,0.], dict(center=[.2,0.,0.],across=[0.,-1.,0.]))
+            pose = [-3.14,-.04,0.,math.radians(degrees)]
+            for tick in range(4):
+                v,w,_,_ = route.step(pose,tick*.2)
+                if tick < 3:
+                    self.assertEqual((v,w),(0.,0.))
+            self.assertEqual(route.index,2)
+            self.assertGreater(v,0.)
 
     def test_parada_exige_janela_continua_dentro_do_disco(self):
         from localizacao_xy import ParadaXY

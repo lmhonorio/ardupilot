@@ -69,7 +69,22 @@ The function also takes into account the trim values for the PWM outputs.
 -- @param t number - Throttle command from -1.0 to 1.0
 -- @param s number - Steering command from -1.0 to 1.0
 --]]
-local function applyControlAllocation(t, s)
+local GUIDED_PERIOD_MS = 20
+local PWM_RISE_US_S, PWM_FALL_US_S = 450, 900
+local last_left, last_right = PWM_TRIM_VALUE, PWM_TRIM_VALUE
+local guided_tick = nil
+
+local function rampMotor(previous, target, dt)
+  local old = previous - PWM_TRIM_VALUE
+  local wanted = target - PWM_TRIM_VALUE
+  -- Cross neutral before accelerating a wheel in the opposite direction.
+  if old * wanted < 0 then target = PWM_TRIM_VALUE end
+  local rate = math.abs(target - PWM_TRIM_VALUE) > math.abs(old) and PWM_RISE_US_S or PWM_FALL_US_S
+  local step = rate * dt
+  return previous + math.max(-step, math.min(step, target - previous))
+end
+
+local function applyControlAllocation(t, s, dt)
   -- We assign the PWM values to the motors, which are opposite in sign for each diagonal pair
   -- MOTOR SCHEMATIC IN ROVER FRAME
   -- 1 - 0     ^
@@ -80,6 +95,12 @@ local function applyControlAllocation(t, s)
   local pwm_aloc_l, pwm_aloc_r = funcs:allocateRightAndLeftPwmShare(t, s, PWM_RANGE)
   local pwm_l = funcs:mapMaxMin(PWM_TRIM_VALUE + pwm_aloc_l, MIN_CHANNEL_OUTPUT, MAX_CHANNEL_OUTPUT)
   local pwm_r = funcs:mapMaxMin(PWM_TRIM_VALUE - pwm_aloc_r, MIN_CHANNEL_OUTPUT, MAX_CHANNEL_OUTPUT)
+  if dt and (t ~= 0 or s ~= 0) then
+    pwm_l = rampMotor(last_left, pwm_l, dt)
+    pwm_r = rampMotor(last_right, pwm_r, dt)
+  end
+  last_left, last_right = pwm_l, pwm_r
+  pwm_l, pwm_r = math.floor(pwm_l + 0.5), math.floor(pwm_r + 0.5)
   SRV_Channels:set_output_pwm_chan_timeout(0, pwm_r, 300)
   SRV_Channels:set_output_pwm_chan_timeout(1, pwm_l, 300)
   SRV_Channels:set_output_pwm_chan_timeout(2, pwm_l, 300)
@@ -311,6 +332,8 @@ local function update()
 
   -- Run not armed routine to guarantee trim values
   if not arming:is_armed() then
+    guided_tick = nil
+    last_left, last_right = PWM_TRIM_VALUE, PWM_TRIM_VALUE
     resetYawControlState()
     last_nav_idx = nil
     notArmed()
@@ -319,6 +342,7 @@ local function update()
 
   -- Run control output allocation based on the current driving mode
   local vehicle_mode = vehicle:get_mode()
+  if vehicle_mode ~= DRIVING_MODES.GUIDED then guided_tick = nil end
   if vehicle_mode == DRIVING_MODES.MANUAL then
     applyPWMManualMode()
     return update, 200
@@ -330,14 +354,17 @@ local function update()
     applyPWMAutoMode()
     return update, 200
   elseif vehicle_mode == DRIVING_MODES.GUIDED then
+    local now = millis()
+    local dt_ms = guided_tick and (now - guided_tick):tofloat() or GUIDED_PERIOD_MS
+    guided_tick = now
     if SRV_Channels:get_emergency_stop() then
       applyControlAllocation(0, 0)
     else
       local throttle = tonumber(vehicle:get_control_output(THROTTLE_CONTROL_OUTPUT_CHANNEL)) or 0
       local steering = tonumber(vehicle:get_control_output(CONTROL_OUTPUT_YAW)) or 0
-      applyControlAllocation(throttle, steering)
+      applyControlAllocation(throttle, steering, math.min(dt_ms, 2 * GUIDED_PERIOD_MS) / 1000)
     end
-    return update, 200
+    return update, GUIDED_PERIOD_MS
   elseif vehicle_mode == DRIVING_MODES.HOLD then
     -- Make the vehicle stop
     applyControlAllocation(0, 0)

@@ -1,19 +1,30 @@
-<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MapScan · Mapa do rover</title>
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>mapScan</title>
+<link id="mapIcon" rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23102730'/%3E%3Cg fill='none' stroke='%2360e2be' stroke-width='1.7'%3E%3Ccircle cx='16' cy='16' r='12'/%3E%3Ccircle cx='16' cy='16' r='7'/%3E%3Cpath d='m16 16 8-8'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='2.4' fill='white'/%3E%3C/svg%3E">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0e1820;color:#eff5f7;font:16px system-ui,sans-serif}header,footer,nav{display:flex;align-items:center;gap:1rem;padding:.8rem 1.3rem;flex-wrap:wrap}header{border-bottom:1px solid #3d4c55}h1{font-size:1.35rem;margin:0 auto 0 0}button,select{font:inherit;color:inherit;background:#243641;border:1px solid #5c737d;border-radius:5px;padding:.45rem .8rem}button{cursor:pointer}button:disabled{opacity:.45}#save{background:#0c675d}main{position:relative}canvas{display:block;width:100%;height:65vh;touch-action:none;background:#101c24}#empty{pointer-events:none;position:absolute;top:45%;width:100%;text-align:center}footer{font-size:.88rem;color:#bad0d6}output{color:#a0e7cf}
-</style><header><h1>MapScan</h1><span id="status" role="status"></span><button id="save" disabled>Salvar mapa por ID</button><button id="reset" disabled>Novo mapa</button><button id="lio" disabled>Zerar FAST-LIO</button></header>
-<nav><button id="capture" disabled>Capturar estrutura do rover</button><span id="mask" role="status"></span><button id="clearMask" hidden>Remover exclusão</button></nav>
-<nav><label>Visualizar <select id="source"><option value="">Ao vivo</option></select></label><button id="load" disabled>Carregar mapa salvo</button><button id="top">Vista superior</button><button id="fit">Enquadrar</button><output id="notice" aria-live="polite"></output></nav>
+</style><header><h1><img id="brandIcon" width="28" height="28" alt="" style="vertical-align:middle;margin-right:.5rem">mapScan</h1><span id="status" role="status"></span><button id="save" disabled>Salvar mapa por ID</button><button id="reset" disabled>Novo mapa</button><button id="lio" disabled>Zerar FAST-LIO</button></header>
+<nav><label><input id="motionFilter" type="checkbox" disabled> Usar filtro de movimento no mapa</label><span id="filterInfo" role="status"></span><button id="capture" disabled>Capturar estrutura do rover</button><span id="mask" role="status"></span><button id="clearMask" hidden>Remover exclusão</button></nav>
+<nav><label>Visualizar <select id="source"><option value="">Ao vivo</option></select></label><span id="mapSync" role="status"></span><button id="load" disabled>Carregar mapa salvo</button><button id="useLive" disabled>Usar como mapa ao vivo</button><button id="top">Vista superior</button><button id="fit">Enquadrar</button><output id="notice" aria-live="polite"></output></nav>
 <nav><label><input id="trail" type="checkbox" checked> Percurso</label><button id="clearTrail" disabled>Apagar percurso</button><span id="coords"></span><button id="pick" disabled>Escolher destino</button><button id="go" disabled>Docking no X,Y (Raspberry)</button><button id="calibrate" disabled>Calibrar parede do dock</button><button id="tag" disabled>Ir até o AprilTag</button><button id="auto" disabled>Ir via AUTO</button><button id="stop" disabled>Cancelar navegação</button><output id="tagInfo" aria-live="polite"></output><span id="navstate"></span><output id="autostate" aria-live="polite"></output></nav>
+<output id="dockErrors" style="display:block;padding:0 1.3rem" title="J = erro XY em centímetros ao quadrado + 2 × erro de rumo em graus ao quadrado"></output>
 <main><canvas aria-label="Nuvem tridimensional do MID360"></canvas><div id="empty">Aguardando mapa</div></main><footer>Arraste para girar · Shift + arrastar ou botão direito para deslocar · Roda para aproximar · Cores indicam altura</footer>
 <script>
 const el=id=>document.getElementById(id),canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d'),select=el('source');
-let pts=new Float32Array(),angle=.3,tilt=.85,zoom=1,dx=0,dy=0,cx=0,cy=0,cz=0,range=10,minZ=0,maxZ=1,version=0,lastSaved='',drag=null,seen='';
+let pts=new Float32Array(),angle=.3,tilt=.85,zoom=1,dx=0,dy=0,cx=0,cy=0,cz=0,range=10,minZ=0,maxZ=1,version=0,drag=null,seen='';
 let radius=null,pose=null,trail=[],route=[],goal=null,picking=false,selected=null,stale=false,navReady=false;
 let exitRoute=false,approachPoints=null,dockWall=null,tagOverlay=null,tagReady=false,focusedTag=null;
 let autoReady=false,autoPending=false,tagPending=false;
 let exclusion=0,capturePending=false;
-let savedTrack=null,viewCollection=null;
+let changingFilter=false;
+el('brandIcon').src=el('mapIcon').href;
+let savedMap=null,viewCollection=null,displayFrame=null,refreshNumber=0,poseTimer;
+let selectionQueue=Promise.resolve(),selecting=0;
+let liveCandidate=null,promoting=false;
+let activeReference=null;
+function candidate(value, reason='Selecione um mapa salvo e aguarde a localização do rover.'){
+ liveCandidate=value;el('useLive').disabled=!value||promoting;
+ el('useLive').title=value?'Continuar a coleta sobre este mapa':reason;
+}
 let collection=null,resetting=false,estimatorBusy=false,chargingGpsWait=null;
 function frame(){
  if(!pts.length)return;
@@ -30,7 +41,7 @@ function dockApproach(){
  const nx=b/n,ny=-a/n,dx=dest[0]-x,dy=dest[1]-y;
  const depth=dx*nx+dy*ny;
  if(depth<=0)return null;
- return [2,1,0].map(d=>[x+(depth+d)*nx,y+(depth+d)*ny]);
+ return [3,1,0].map(d=>[x+(depth+d)*nx,y+(depth+d)*ny]);
 }
 function frameTag(){
  const {corners,destination}=tagOverlay;
@@ -63,7 +74,7 @@ function draw(){
      ctx.font='bold 13px system-ui';ctx.fillStyle='#ffd780';ctx.fillText('Eixo da estação',x+8,y-7);
    }
    line(path,'#86baff');
-   const labels=exitRoute?['P1','P2','Parada · P2 + 1 m']:['2 m','1 m'];
+   const labels=exitRoute?['P1','P2','Parada · P2 + 1 m']:['P2 · 3 m','P1 · 1 m'];
    path.slice(0,labels.length).forEach((p,i)=>{
      const [x,y]=project(p);ctx.fillStyle='#86baff';ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.fill();
      ctx.font='bold 14px system-ui';ctx.fillText(labels[i],x+8,y-6);
@@ -90,19 +101,20 @@ function draw(){
    ctx.strokeStyle='#ff9ee0';ctx.lineWidth=2;ctx.stroke();
    ctx.font='bold 13px system-ui';ctx.strokeStyle='#101c24';ctx.lineWidth=3;
    ctx.strokeText('Destino',x+14,y-6);ctx.fillStyle='#ff9ee0';ctx.fillText('Destino',x+14,y-6);
-   el('tagInfo').textContent='AprilTag '+tagOverlay.id+(tagOverlay.wall?' · centro da parede do fundo':' · projeção anterior')+' · '+points.length+' retornos LiDAR em vermelho · destino X '+destination[0].toFixed(2)+' m, Y '+destination[1].toFixed(2)+' m'+(tagOverlay.calibrated?'':' · calibração óptica pendente');
+   el('tagInfo').textContent='AprilTag '+tagOverlay.id+(tagOverlay===activeReference?.overlay?' · referência salva':'')+(tagOverlay.wall?' · centro da parede do fundo':' · projeção anterior')+' · '+points.length+' retornos LiDAR em vermelho · destino X '+destination[0].toFixed(2)+' m, Y '+destination[1].toFixed(2)+' m'+(tagOverlay.calibrated?'':' · calibração óptica pendente');
  }else{el('tagInfo').textContent=''}
  el('empty').hidden=!!pts.length||!!pose
 }
 async function request(path,opts){let r=await fetch(path,opts||{signal:AbortSignal.timeout(12000)});if(!r.ok)throw Error(await r.text());return r}
 function motivoDeEspera(state, choice){
- if(choice || state.offline)return 'Selecione Ao vivo para navegar';
+ if(state.offline)return 'Visualização offline';
+ if(choice)return 'Para navegar sobre este mapa, localize o rover e clique em Usar como mapa ao vivo';
  if(!state.nav_enabled)return 'Somente visualização. Inicie o mapa com --navegar para enviar um destino X,Y';
  const xy=state.xy||{};
  const lastDock=xy.kind==='docking' && Number.isFinite(xy.heading_error_deg) &&
    ['concluída','interrompida'].includes(xy.state) && !state.goal && !selected;
  if(xy.state && xy.state!=='livre' && (state.goal || xy.collection===state.collection || xy.state==='executando' || lastDock)){
-   let label=(lastDock?'Última entrada · ':'Raspberry · ')+xy.state+(xy.distance!=null?' · erro X,Y '+xy.distance.toFixed(3)+' m':'')+(Number.isFinite(xy.heading_error_deg)?' · erro de rumo '+xy.heading_error_deg.toFixed(1)+'°':'')+(xy.stage?' · alvo '+xy.stage:'')+(xy.home_status?' · Home '+xy.home_status:'')+(xy.message?' · '+xy.message:'');
+   let label=(lastDock?'Última entrada · ':'Raspberry · ')+xy.state+(xy.kind!=='docking'&&xy.distance!=null?' · erro X,Y '+xy.distance.toFixed(3)+' m':'')+(xy.kind!=='docking'&&Number.isFinite(xy.heading_error_deg)?' · erro de rumo '+xy.heading_error_deg.toFixed(1)+'°':'')+(xy.stage?' · alvo '+xy.stage:'')+(xy.home_status?' · Home '+xy.home_status:'')+(xy.message?' · '+xy.message:'');
    if(!xy.online)label+=' · sem confirmação recente do rover';
    if(lastDock||state.goal||xy.state==='executando'||(!selected&&state.ready))return label;
  }
@@ -114,11 +126,32 @@ function motivoDeEspera(state, choice){
  if(!state.goal && !selected && state.nav.startsWith('Destino cancelado:'))return state.nav+'. Sinal restabelecido. Escolha o destino novamente.';
  return state.goal || !selected ? state.nav : 'Destino selecionado';
 }
+function clearCurrentPose(keepSavedGeometry=false){
+ candidate(null);
+ pose=selected=null;
+ if(!keepSavedGeometry)goal=tagOverlay=approachPoints=dockWall=null;
+ trail=[];route=[];picking=navReady=tagReady=autoReady=false;
+ for(const id of ['pick','go','tag','calibrate','auto','save','capture'])el(id).disabled=true;
+ el('coords').textContent='Sem posição atual';
+}
+function pausedMapLabel(count){
+ return count?'Coleta pausada · '+count.toLocaleString('pt-BR')+' pontos acumulados':'Aguardando dados atuais da Raspberry';
+}
 async function refresh(){
- let v=version,choice=select.value;
+ const v=version, run=++refreshNumber, started=performance.now();
+ const obsolete=()=>v!==version||run!==refreshNumber;
+ let choice=select.value;
  try{let state=await (await request('/status')).json();
- if(v!==version)return;
+ if(obsolete())return;
  chargingGpsWait=state.charging_gps_wait ?? null;
+ const job=state.xy||{};
+ const measured=job.kind==='docking'&&Number.isFinite(job.distance)&&Number.isFinite(job.heading_error_deg);
+ if(measured){
+   const cm=job.xy_error_cm??100*job.distance,deg=job.heading_error_deg;
+   const cost=job.dock_cost??(cm*cm+2*deg*deg);
+   const live=job.state==='executando'&&job.online&&job.report_age_s>=0&&job.report_age_s<3;
+   el('dockErrors').textContent=(live?'Docking':'Última medição de docking')+' · Erro XY '+cm.toFixed(2)+' cm · Erro de rumo '+deg.toFixed(2)+'° · J = '+cost.toFixed(2);
+ }else{el('dockErrors').textContent=''}
  const list=state.files.join();
  if(list!==seen){
    seen=list;
@@ -130,24 +163,41 @@ async function refresh(){
    choice=state.files.includes(choice)?choice:'';
    select.value=choice;
  }
- el('load').disabled=!state.files.length;
+ select.options[0].disabled=!!state.offline;
+ select.options[0].textContent=state.offline?'Selecione um mapa salvo':'Ao vivo';
+ let currentChoice=state.map_selection?.live?'':state.map_selection?.name;
+ if(state.offline&&!currentChoice)currentChoice=state.files[0]||'';
+ if(!selecting && currentChoice!==undefined && currentChoice!==choice){
+   choice=currentChoice;select.value=choice;resetView();
+ }
+ activeReference=choice?null:state.live_reference;
+ el('mapSync').textContent=selecting?'Selecionando mapa…':state.map_selection?.message||'';
+ const freshUntil=started+1000*(3-Math.max(state.age??Infinity,state.pose_age??Infinity));
+ const connected=()=>state.live_connected && !state.offline && performance.now()<freshUntil;
+ el('load').disabled=promoting||!state.files.length;
  viewCollection=state.collection;
+ if(!changingFilter)el('motionFilter').checked=!!state.motion_filter;
+ el('motionFilter').disabled=changingFilter||state.motion_filter===undefined||!!choice||state.offline||state.restarting||state.auto_busy||state.tag_busy||state.capturing||!!state.goal||!!selecting;
+ el('filterInfo').textContent=!choice&&state.motion_filter?(state.filter_message||
+   (state.filter_source+' · peso do modelo '+Math.round(100*state.filter_weight)+'%')):'';
  el('clearTrail').disabled=state.offline||!(state.trail?.length);
  if(!choice && state.collection!==collection){
    collection=state.collection;pts=new Float32Array();selected=null;picking=false;
  }
  if(!choice){
-   tagOverlay=state.tag_overlay||null;dockWall=tagOverlay?.wall||null;
+   const reference=state.live_reference||{};
+   tagOverlay=state.tag_overlay||reference.overlay||null;dockWall=tagOverlay?.wall||reference.wall||null;
    exclusion=state.exclusion||0;radius=state.radius;pose=state.pose;trail=state.trail||[];route=state.route||[];goal=state.goal;stale=state.pose_age>1;
    const xy=state.xy||{};
    approachPoints=xy.collection===state.collection&&xy.state==='executando'?xy.approach_points:null;
    exitRoute=Boolean(approachPoints)&&xy.kind==='saida';
-   if(state.live_connected&&xy.collection===state.collection&&xy.state==='executando'&&xy.pose&&xy.online&&xy.report_age_s>=0&&xy.report_age_s<3){pose=xy.pose;route=[pose,...(xy.approach_points||[xy.goal]).slice(xy.leg_index||0)]}
+   if(state.live_connected&&xy.collection===state.collection&&xy.state==='executando'&&xy.pose&&xy.online&&xy.report_age_s>=0&&xy.report_age_s<3){if(!state.motion_filter)pose=xy.pose;route=[pose,...(xy.approach_points||[xy.goal]).slice(xy.leg_index||0)]}
    if(xy.collection&&xy.collection!==state.collection){goal=null;route=[]}
+   if(!state.goal && !state.tag_overlay && reference.goal)goal=reference.goal;
  }
  if(!choice && !state.live_connected){
    pose=tagOverlay=dockWall=approachPoints=selected=goal=null;
-   picking=false;trail=[];route=[];pts=new Float32Array();
+   picking=false;trail=[];route=[];
  }
  if(estimatorBusy && !state.restarting)el('notice').textContent=state.estimator_status||state.error;
  estimatorBusy=!!state.restarting;
@@ -160,9 +210,9 @@ async function refresh(){
  el('pick').disabled=!!choice||!pose||stale;el('go').disabled=!navReady||!selected;el('calibrate').disabled=!tagReady;el('tag').disabled=!navReady;
  el('stop').disabled=!state.goal||state.xy.state==='enviando';el('navstate').textContent=(!choice&&state.nav_enabled?'GUIDED · ':'')+motivoDeEspera(state,choice);
  el('status').textContent=state.offline?'Arquivo local':!state.live_connected?
-   (state.age===null?'Aguardando dados atuais da Raspberry':'Sem dados ao vivo · última nuvem há '+Math.floor(state.age)+' s')+
-   (state.error?' · '+state.error:'')+' · '+(state.estimator_status && state.restarting?state.estimator_status:'Reconexão automática'):
-   'Ao vivo · '+state.count.toLocaleString('pt-BR')+' pontos estáveis (>10 s)'+(state.full?' · limite de memória atingido':'');
+   pausedMapLabel(state.count)+(state.age===null?'':' · última varredura aceita há '+Math.floor(state.age)+' s')+
+   (state.error?' · '+state.error:'')+(state.restarting?' · '+state.estimator_status:''):
+   'Ao vivo · '+(state.live_reference?.name?state.live_reference.name+' · ':'')+state.count.toLocaleString('pt-BR')+' pontos'+(state.live_reference?.name?'':' estáveis (>10 s)')+(state.full?' · limite de memória atingido':'');
  el('save').disabled=!!choice||!state.count||!state.live_connected;
  el('reset').disabled=state.tag_busy||tagPending||state.auto_busy||autoPending||state.capturing||capturePending||estimatorBusy||resetting||!!choice||state.offline||!!state.goal||!state.collection;
  el('lio').disabled=el('reset').disabled||state.restarting===undefined;
@@ -170,51 +220,130 @@ async function refresh(){
  el('clearMask').hidden=!!choice||!state.exclusion;
  el('clearMask').disabled=el('reset').disabled||!!state.error;
  el('mask').textContent=choice?'':(state.capturing||capturePending)?'Capturando com o rover parado…':exclusion?'Raio de exclusão: '+(100*exclusion).toLocaleString('pt-BR',{maximumFractionDigits:1})+' cm (laranja)':'';
- let data=null,charging=null,localizing='';
- if(!choice || lastSaved!==choice){
-   data=await (await request(choice?'/saved/'+choice:'/live')).arrayBuffer();
-   if(v!==version)return;
-   if(choice){
-     const track=await (await request('/track/'+choice)).json();
-     if(v!==version)return;
-     savedTrack=track;
-   }
- }
+ let data,charging=null,localizing='',showLive=!choice;
+ if(!choice||!connected()||selecting)candidate(null);
  if(choice){
-   const track=savedTrack||{};
-   exitRoute=false;charging=track.docking?.charging_point;
-   approachPoints=track.docking?.approach_points||null;dockWall=track.docking?.wall||track.tag_overlay?.wall||null;
-   exclusion=track.exclusion||0;radius=track.radius??state.radius;
-   tagOverlay=charging?.source==='manual'?null:(track.tag_overlay||null);
-   goal=charging?.xy??(tagOverlay?null:(track.docking?.goal||null));
-   if(state.offline){pose=track.pose;trail=track.trail||[];stale=false}
-   else {
-     const result=await (await request('/localizar/'+choice)).json();
-     if(v!==version)return;
-     pose=result.pose;trail=result.trail;stale=!pose;
-     localizing=result.message+(pose?' · resíduo '+(100*result.residual).toFixed(1)+' cm':'');
+   if(savedMap?.name!==choice){
+     const [points,track]=await Promise.all([
+       request('/saved/'+choice).then(r=>r.arrayBuffer()),
+       request('/track/'+choice).then(r=>r.json())
+     ]);
+     if(obsolete())return;
+     savedMap={name:choice,points:new Float32Array(points),track};
+   }
+   const result=connected()?await (await request('/localizar/'+choice)).json():null;
+   if(obsolete())return;
+   const track=savedMap.track;
+   pose=connected()&&result?.collection===state.collection?result.pose:null;
+   const busy=!!(state.tag_busy||state.auto_busy||state.capturing||state.restarting||state.error||state.goal);
+   const canPromote=pose&&!busy&&!selecting&&state.live_reference!==undefined&&choice===currentChoice;
+   candidate(canPromote?{name:choice,revision:state.map_selection.revision,collection:state.collection,freshUntil}:null,
+             busy?'Aguarde o término da operação em andamento.':result?.message||'Aguardando localização.');
+   trail=pose?result.trail:[];
+   route=[];exitRoute=false;
+   showLive=connected()&&!pose;
+   if(showLive){
+     localizing='Rover não localizado no mapa selecionado · '+(result?.message||'Localizando…')+' · mostrando coleta ao vivo';
+   }else{
+     data=savedMap.points;
+     charging=track.docking?.charging_point;
+     approachPoints=track.docking?.approach_points||null;dockWall=track.docking?.wall||track.tag_overlay?.wall||null;
+     exclusion=track.exclusion||0;radius=track.radius??state.radius;
+     tagOverlay=charging?.source==='manual'?null:(track.tag_overlay||null);
+     goal=charging?.xy??(tagOverlay?null:(track.docking?.goal||null));
+     localizing=pose?'Rover localizado · resíduo '+(100*result.residual).toFixed(1)+' cm':state.offline?'Consulta offline · mapa salvo':'Sem comunicação recente com o rover';
    }
  }
- el('coords').textContent=pose?(choice?(state.offline?'Posição salva':'Rover no mapa salvo'):stale?'Última posição':'Rover')+' · X '+pose[0].toFixed(2)+' m · Y '+pose[1].toFixed(2)+' m':(localizing||'Sem posição');
- if(choice)el('status').textContent=state.offline?'Mapa salvo · offline':'Mapa salvo · '+localizing;
+ if(showLive){
+   data=new Float32Array(await (await request('/live',{headers:{'X-Rover-Collection':state.collection,'X-Rover-View':'acumulado'},signal:AbortSignal.timeout(12000)})).arrayBuffer());
+   if(obsolete())return;
+   if(!data.length&&!connected()&&state.count&&displayFrame==='live-'+state.collection)data=pts;
+   if(choice){
+     pose=state.pose;trail=state.trail||[];radius=state.radius;exclusion=state.exclusion||0;
+     dockWall=tagOverlay=approachPoints=goal=null;
+   }
+ }
+ if(!connected()){
+   clearCurrentPose(!!choice&&!showLive);
+   if(showLive&&choice){data=savedMap.points;showLive=false}
+   localizing=state.offline?'Consulta offline · mapa salvo':'Sem posição atual do rover';
+   if(!choice&&!state.offline&&state.live_connected)el('status').textContent=pausedMapLabel(data.length/3);
+ }
+ stale=!connected()||state.pose_age>1;
+ const currentFrame=showLive?'live-'+state.collection:choice;
+ const fitView=displayFrame!==currentFrame||!pts.length;
+ displayFrame=currentFrame;pts=data;
+ el('coords').textContent=pose?(choice&&!showLive?'Rover no mapa salvo':'Rover ao vivo')+' · X '+pose[0].toFixed(2)+' m · Y '+pose[1].toFixed(2)+' m':(localizing||'Sem posição');
+ if(choice)el('status').textContent=localizing;
+ clearTimeout(poseTimer);
+ if(pose)poseTimer=setTimeout(()=>{
+   clearCurrentPose();
+   if(choice && savedMap?.name===choice){
+     pts=savedMap.points; dockWall=tagOverlay=approachPoints=goal=null;
+     if(displayFrame!==choice){displayFrame=choice;frame()}
+   }
+   el('status').textContent=choice?'Sem posição atual do rover':pausedMapLabel(pts.length/3);draw()
+ },Math.max(0,freshUntil-performance.now()));
  if(charging){
    const gps=charging.gps;
    const position=Number.isFinite(gps?.latitude)&&Number.isFinite(gps?.longitude)
      ? 'GPS '+gps.latitude.toFixed(7)+', '+gps.longitude.toFixed(7) : 'Sem posição GPS no salvamento';
    el('coords').textContent+=' | Recarga X '+charging.xy[0].toFixed(2)+' m · Y '+charging.xy[1].toFixed(2)+' m · '+position;
  }
- let initial=!pts.length;if(data!==null)pts=new Float32Array(data);lastSaved=choice;if(initial&&pts.length)frame();else draw();
- const key=!choice&&tagOverlay?JSON.stringify([collection,tagOverlay.id,tagOverlay.destination]):null;
+ if(fitView&&pts.length)frame();else draw();
+ const key=!choice&&tagOverlay&&state.tag_overlay?JSON.stringify([collection,tagOverlay.id,tagOverlay.destination]):null;
  if(key&&key!==focusedTag)frameTag();
  focusedTag=key
- }catch(e){if(v!==version)return;if(choice){pose=null;trail=[];draw();el('coords').textContent='Posição atual indisponível'}autoReady=tagReady=navReady=false;el('calibrate').disabled=el('auto').disabled=el('tag').disabled=el('go').disabled=true;pose=null;route=[];trail=[];picking=false;
- if(!choice){pts=new Float32Array();selected=goal=tagOverlay=approachPoints=dockWall=null;}
- el('save').disabled=el('pick').disabled=true;el('coords').textContent='Sem posição atual';
- el('status').textContent='Sem atualização do MapScan · tentando novamente';draw();el('notice').textContent=e.message}
+ }catch(e){if(obsolete())return;clearTimeout(poseTimer);clearCurrentPose();el('dockErrors').textContent='';
+ if(choice&&savedMap?.name===choice)pts=savedMap.points;
+ else if(choice||displayFrame!=='live-'+collection)pts=new Float32Array();
+ el('motionFilter').disabled=el('save').disabled=el('pick').disabled=true;el('coords').textContent='Sem posição atual';
+ el('status').textContent=pts.length?'Sem atualização do mapScan · última nuvem recebida':'Sem atualização do mapScan · tentando novamente';draw();el('notice').textContent=e.message}
 }
 async function poll(){await refresh();setTimeout(poll,1200)}
-select.onchange=()=>{version++;savedTrack=null;picking=false;tagReady=false;dockWall=approachPoints=tagOverlay=selected=goal=pose=null;trail=[];route=[];el('coords').textContent='';pts=new Float32Array();lastSaved='';draw();refresh()};
+el('motionFilter').onchange=async()=>{
+ const enabled=el('motionFilter').checked;
+ changingFilter=true;el('motionFilter').disabled=true;
+ try{
+   await request('/filtro-movimento',{method:'POST',headers:{'X-Rover-Map':'filtro-movimento',
+     'X-Rover-Collection':viewCollection,'X-Rover-Filter':enabled?'on':'off'}});
+   version++;resetView();
+ }catch(e){el('notice').textContent=e.message}
+ finally{changingFilter=false;await refresh()}
+};
+function resetView(){
+ candidate(null);
+ clearTimeout(poseTimer);savedMap=activeReference=null;displayFrame=null;picking=tagReady=autoReady=navReady=false;
+ dockWall=approachPoints=tagOverlay=selected=goal=pose=null;trail=[];route=[];pts=new Float32Array();
+ for(const id of ['go','auto','tag','calibrate','pick','save','reset','lio','capture'])el(id).disabled=true;
+ el('notice').textContent=el('coords').textContent='';draw()
+}
+select.onchange=()=>{
+ const name=select.value, change=++version;
+ resetView();selecting++;el('mapSync').textContent='Selecionando mapa…';
+ selectionQueue=selectionQueue.then(async()=>{
+   if(change!==version)return;
+   await request('/selecionar-mapa',{method:'POST',signal:AbortSignal.timeout(8000),
+       headers:{'X-Rover-Map':'selecionar','X-Rover-Revision':name}})
+ }).catch(e=>{if(change===version)el('notice').textContent=e.message}).finally(()=>{
+   selecting--;if(!selecting)refresh()
+ })
+};
 el('load').onclick=()=>{if(!select.value&&select.options.length>1)select.selectedIndex=1;select.onchange()};
+el('useLive').onclick=async()=>{
+ const fix=liveCandidate;
+ if(!fix||promoting||fix.name!==select.value||performance.now()>=fix.freshUntil)return;
+ promoting=true;candidate(null);select.disabled=el('load').disabled=true;
+ el('notice').textContent='Alinhando o mapa à coleta ao vivo…';
+ try{
+   const r=await request('/usar-ao-vivo',{method:'POST',signal:AbortSignal.timeout(15000),headers:{
+     'X-Rover-Map':'usar-ao-vivo','X-Rover-Revision':fix.name,'X-Rover-Selection':String(fix.revision),
+     'X-Rover-Collection':fix.collection}});
+   const message=await r.text();
+   version++;resetView();el('notice').textContent=message;select.value='';
+ }catch(e){el('notice').textContent=e.message}
+ finally{promoting=false;select.disabled=false;await refresh()}
+};
 el('clearTrail').onclick=async()=>{
  if(!window.confirm('Apagar o percurso da coleta atual e começar um novo traçado?'))return;
  try{
@@ -224,7 +353,7 @@ el('clearTrail').onclick=async()=>{
 };
 function pedirId(salvar=false){
  const aviso=salvar?'Salvar substitui o mapa desse ID na Raspberry. Se a nova coleta estiver sem parede calibrada, o docking por tag ficará indisponível até calibrar e salvar novamente.':'Informe o ID usado para o destino.';
- const id=prompt('ID numérico do mapa (mesmo ID do AprilTag). '+aviso,String(tagOverlay?.id ?? ''));
+ const id=prompt('ID numérico do mapa (mesmo ID do AprilTag). '+aviso,String(tagOverlay?.id ?? activeReference?.map_id ?? ''));
  if(id===null)return null;
  if(!/^(0|[1-9][0-9]{0,5})$/.test(id.trim()))throw Error('ID de mapa inválido');
  return id.trim();
@@ -233,9 +362,11 @@ el('save').onclick=async()=>{
  try{
    if(chargingGpsWait===null)throw Error('O servidor de mapas precisa ser atualizado para salvar o ponto de recarga.');
    const id=pedirId(true);if(id===null)return;
-   if(!selected && (tagOverlay?.id!==Number(id) || tagOverlay.collection!==collection))
+   const measured=tagOverlay && tagOverlay!==activeReference?.overlay && tagOverlay.id===Number(id) && tagOverlay.collection===collection;
+   const xy=selected||(!measured&&activeReference?.map_id===Number(id)?activeReference.goal:null);
+   if(!xy && !measured)
      throw Error('Clique em Escolher destino e marque a recarga, ou calibre a parede do AprilTag desse ID.');
-   const reply=await request('/save',{method:'POST',headers:{'X-Rover-Map':'save-recharge','X-Rover-Map-ID':id,'X-Rover-Collection':collection,'Content-Type':'application/json'},body:JSON.stringify({xy:selected})});
+   const reply=await request('/save',{method:'POST',headers:{'X-Rover-Map':'save-recharge','X-Rover-Map-ID':id,'X-Rover-Collection':collection,'Content-Type':'application/json'},body:JSON.stringify({xy})});
    el('notice').textContent=await reply.text();await refresh()
  }catch(e){el('notice').textContent=e.message}
 };

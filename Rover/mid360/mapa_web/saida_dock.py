@@ -71,12 +71,8 @@ class DockReference:
             charge = m['goal']
         elif m['kind'] == 'saida':
             charge = m['charging_xy']
-        elif m.get('charging_point'):
-            charge = orders.station_geometry(m)['charging_point']['xy']
         else:
-            across = np.array(wall['across'][:2])
-            normal = np.array([across[1], -across[0]]) / np.linalg.norm(across)
-            charge = (np.array(wall['center'][:2]) + .50 * normal).tolist()
+            charge = orders.station_geometry(m)['goal']
         self.route = SaidaDock(charge, wall)
         self.meta = m
         self.geom = Map(m['yaw'], m['sign'] == -1, m['origin'])

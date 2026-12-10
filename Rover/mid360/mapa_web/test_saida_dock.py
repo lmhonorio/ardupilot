@@ -69,9 +69,9 @@ class SaidaTest(unittest.TestCase):
             route.resume_passage([-1.23,.18,0,0], stop)
         with self.assertRaises(ValueError):
             route.resume_passage([-2.,0,0,0], stop)
-        route.step([-1.9,.16,0,0], 2.)
+        route.step([-2.9,.16,0,0], 2.)
         with self.assertRaisesRegex(ValueError, 'P2'):
-            route.step([-2.04,.15,0,0], 2.2)
+            route.step([-3.04,.15,0,0], 2.2)
 
     def test_edge_arming_and_no_replay_on_start_or_reconnect(self):
         edge = AutoEdge()
@@ -115,8 +115,8 @@ class SaidaTest(unittest.TestCase):
                 self.assertEqual(job['kind'], 'saida')
                 command, points = orders.decode((Path(tmp)/(job['id']+'.xy')).read_bytes())
                 self.assertNotIn('mission_token', command)
-                self.assertEqual(command['approach_points'], [[-1.,0.],[-2.,0.],[-3.,0.]])
-                self.assertEqual(command['goal'], [-3.,0.])
+                self.assertEqual(command['approach_points'], [[-1.,0.],[-3.,0.],[-4.,0.]])
+                self.assertEqual(command['goal'], [-4.,0.])
                 np.testing.assert_allclose(points, scan, atol=1e-6)
                 ref.observe(now+.2, lambda: scan+12, None)
                 self.assertFalse(ref.docked(now+.2))

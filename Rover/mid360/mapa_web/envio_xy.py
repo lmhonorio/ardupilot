@@ -14,11 +14,29 @@ import uuid
 from ordem_xy import ACTIVE, atomic, docking_points, encode, station_geometry
 
 
-class Envio:
-    def __init__(self, remote, folder):
-        from evidencias_docking import CAMERA_URL, EvidenciasDocking, sincronizar
+class RemoteOrders:
+    def __init__(self, remote):
         self.ssh = ['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=4',
                     '-o', 'ServerAliveInterval=3', '-o', 'ServerAliveCountMax=2', '--', remote]
+
+    def remote_command(self, args, payload=None):
+        cmd = ['docker', 'exec', '-i', 'rover-docking-xy',
+               '/opt/rover/Rover/companion/entrypoint.sh', 'python', '/opt/mapa/ordem_xy.py', *args]
+        try:
+            result = subprocess.run(self.ssh + [shlex.join(cmd)], input=payload or b'',
+                                    capture_output=True, timeout=65)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise ValueError('Sem confirmação da Raspberry; confira o estado da ordem') from exc
+        if result.returncode:
+            detail = result.stderr.decode(errors='replace').splitlines()
+            raise ValueError(detail[-1] if detail else 'Ordem sem confirmação')
+        return result.stdout
+
+
+class Envio(RemoteOrders):
+    def __init__(self, remote, folder):
+        from evidencias_docking import CAMERA_URL, EvidenciasDocking, sincronizar
+        super().__init__(remote)
         self.folder = Path(folder)
         self.evidence = EvidenciasDocking(self.folder / 'evidencias_docking',
                                          os.getenv('ROVER_DOCK_CAMERA_URL', CAMERA_URL))
@@ -84,7 +102,7 @@ class Envio:
                         origin=live.lidar_origin.tolist(), yaw=live.yaw_offset,
                         exclusion=live.exclusion, goal=goal)
             if key is not None:
-                meta.update(map_id=key, wall=live.dock_walls.get(key), stable_seconds=live.stable_seconds)
+                meta.update(map_id=key, wall=live.dock_wall(key), stable_seconds=live.stable_seconds)
             points = None if reference_only else live.visible_points()
             if points is not None and len(points) < 45:
                 raise ValueError('Aguardando pontos suficientes no mapa')
@@ -93,19 +111,6 @@ class Envio:
             return meta, points, dict(pose=list(live.pose), trail=list(live.trail),
                                       radius=live.search_radius, exclusion=live.exclusion,
                                       mounting='invertida' if live.axis_sign < 0 else 'normal')
-
-    def remote_command(self, args, payload=None):
-        cmd = ['docker', 'exec', '-i', 'rover-docking-xy',
-               '/opt/rover/Rover/companion/entrypoint.sh', 'python', '/opt/mapa/ordem_xy.py', *args]
-        try:
-            result = subprocess.run(self.ssh + [shlex.join(cmd)], input=payload or b'',
-                                    capture_output=True, timeout=65)
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise ValueError('Sem confirmação da Raspberry; confira o estado da ordem') from exc
-        if result.returncode:
-            detail = result.stderr.decode(errors='replace').splitlines()
-            raise ValueError(detail[-1] if detail else 'Ordem sem confirmação')
-        return result.stdout
 
     def finish_transfer(self):
         with self.lock:

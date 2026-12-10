@@ -156,7 +156,7 @@ class Navegacao(unittest.TestCase):
             m.add(msg)
         np.testing.assert_allclose(m.snapshot(), [[1., 2., -.4]])
 
-    def test_circulo_de_50cm_acompanha_o_lidar_antes_da_estabilidade(self):
+    def test_circulo_de_40cm_acompanha_o_lidar_antes_da_estabilidade(self):
         m = Map(inverted=True, lidar_origin=(.25, 0., 0.), min_range_xy=WEB_MAP_MIN_RANGE_XY_M,
                 keep_tag_scans=True, stable_seconds=1.)
         header = NS(frame_id='camera_init', stamp=NS(sec=0, nanosec=0))
@@ -168,18 +168,19 @@ class Navegacao(unittest.TestCase):
             with patch('common.ros_cloud.cloud_xyz', return_value=np.array(xyz, dtype='f4')):
                 return m.add(scan, odom)
 
-        self.assertEqual(m.search_radius, .50)
+        self.assertEqual(m.search_radius, .40)
+        m.set_exclusion(.40)
         for second in (1, 2, 3):
-            observe(second, [[.30, .35, -2.], [.499, 0., 0.], [.50, 0., 0.]])
-        np.testing.assert_allclose(m.snapshot(), [[.50, 0., 0.]])
+            observe(second, [[.20, .30, -2.], [.399, 0., 0.], [.40, 0., 0.], [.45, .15, 0.]])
+        np.testing.assert_allclose(sorted(m.snapshot().tolist()), [[.40, 0., 0.], [.45, -.15, 0.]])
         self.assertFalse(m.pending)
-        self.assertEqual(len(m.tag_scans[-1][1]), 3)
+        self.assertEqual(len(m.tag_scans[-1][1]), 4)
 
-        pos.x += .875
+        pos.x += .75
         for second in (4, 5, 6):
-            observe(second, [[1.1, .2, -2.], [.50, 0., 0.], [0., 0., 0.]])
+            observe(second, [[1., .2, -2.], [.40, 0., 0.], [0., 0., 0.]])
         self.assertFalse(m.pending)
-        np.testing.assert_allclose(sorted(m.snapshot().tolist()), [[0., 0., 0.], [.50, 0., 0.]])
+        np.testing.assert_allclose(sorted(m.snapshot().tolist()), [[0., 0., 0.], [.40, 0., 0.], [.45, -.15, 0.]])
         header.stamp.sec += 1
         self.assertIsNone(m.add(scan))
 

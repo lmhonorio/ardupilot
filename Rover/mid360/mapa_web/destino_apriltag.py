@@ -11,9 +11,8 @@ from docking_apriltag.camera import MjpegCamera
 from docking_apriltag.config import load
 from docking_apriltag.destino import centro_no_plano
 from docking_apriltag.detector import Detector
+from ordem_xy import TAG_STANDOFF_M
 from parede_dock import calibrar_parede, confirmar_parede_cadastrada, face_overlay, parede_por_registro
-
-RECUO_M = .50
 
 
 def projecao_visual(body, corners, camera, origin, size):
@@ -195,7 +194,7 @@ def localizar(path, live, nav, collection, url=None, *, allow_preview=False, rec
                     mapped = live.visible_points()
                     paired = [item for item in live.tag_scans if abs(item[0]-scan[0]) < 20]
                     raw = [item[1] for item in paired]
-                    saved = live.dock_walls.get(tag)
+                    saved = live.dock_wall(tag)
                 if reference_for and tag not in references:
                     references[tag] = reference_for(tag)
                     # SSH lookup may have aged this observation.
@@ -225,7 +224,7 @@ def localizar(path, live, nav, collection, url=None, *, allow_preview=False, rec
                     wall = measured
                 overlay = face_overlay(wall, mapped, raw, outline, known[tag])
                 tag_info = dict(id=tag, video=source, center=wall['center'], stamp=scan[0],
-                                rover_pose=scan[2], standoff_m=RECUO_M, calibrated=calibrated,
+                                rover_pose=scan[2], standoff_m=TAG_STANDOFF_M, calibrated=calibrated,
                                 verified=depth=='MID360' and math.dist(center,wall['center'])<=.10)
                 return tag_info, overlay
             previous = tag, scan[0], center, depth

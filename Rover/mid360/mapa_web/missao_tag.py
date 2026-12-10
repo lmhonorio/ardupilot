@@ -113,6 +113,31 @@ def scan_poses(live, samples):
     return result
 
 
+def locate_wall(saved, reference, previous, scans, image, camera, delay, tag_size):
+    from parede_dock import parede_por_registro, calibrar_parede
+    from destino_apriltag import medir
+
+    try:
+        return parede_por_registro(saved['wall'], reference, scans, None, saved['exclusion'])
+    except ValueError as exc:
+        registration_error = str(exc)
+    nearest = min(scans, key=lambda s: abs(s[0]-image[0]+delay/2))
+    guess, _, _, _ = medir(nearest, image[1], camera, np.asarray(camera['position_from_lidar_m']),
+                            saved['sign'], saved['yaw'], preview_size=tag_size)
+    if previous is not None:
+        # A FAST-LIO session may already have been registered to this map.
+        # The old transform is only a candidate, never the current vehicle pose.
+        wall, points = previous
+        try:
+            return parede_por_registro(wall, points, scans, guess, saved['exclusion'])
+        except ValueError as exc:
+            registration_error = str(exc)
+    try:
+        return calibrar_parede(np.empty((0,3)), [s[1] for s in scans], scans[-1][2], guess, tag_size)
+    except ValueError as exc:
+        raise ValueError(f'{registration_error}. Identificação geométrica do fundo: {exc}') from exc
+
+
 def observe(node, expected, still_active, config):
     from functools import partial
     from common.ros_cloud import cloud_xyz
@@ -123,8 +148,6 @@ def observe(node, expected, still_active, config):
     from rclpy.qos import qos_profile_sensor_data as qos
     from executar_xy import domain
     from servidor import Map
-    from parede_dock import parede_por_registro, calibrar_parede
-    from destino_apriltag import medir
     from docking_apriltag.entrar import stamp
 
     sizes = {tag['id']:tag['size_m'] for station in config['registry'] for tag in station['apriltags']}
@@ -193,8 +216,11 @@ def observe(node, expected, still_active, config):
                     path = orders.ROOT/'mapas'/f'{key}.xy'
                     if not path.exists():
                         raise ValueError(f'Mapa {key} ainda não cadastrado')
-                    saved, reference = orders.decode(path.read_bytes())
+                    payload = path.read_bytes()
+                    digest = hashlib.sha256(payload).hexdigest()
+                    saved, reference = orders.decode(payload)
                     orders.check_wall(saved.get('wall'))
+                    previous = orders.previous_dock_geometry(key, digest)
                     live = Map(saved['yaw'], saved['sign']==-1, saved['origin'])
                     flip = np.array([1,saved['sign'],saved['sign']],dtype=np.float32)
             try:
@@ -206,18 +232,10 @@ def observe(node, expected, still_active, config):
                 continue
             try:
                 scans = [(ts,points*flip,p,q) for ts,points,p,q in window]
-                wall = parede_por_registro(saved['wall'],reference,scans,None,saved['exclusion'])
-            except ValueError as registration_error:
-                # A different FAST-LIO origin can require a fresh fit of all three walls.
-                # Use the frozen image for an initial search direction only.
-                try:
-                    nearest = min(scans,key=lambda s:abs(s[0]-image[0]+delay/2))
-                    guess, _, _, _ = medir(nearest,image[1],camera,np.asarray(camera['position_from_lidar_m']),
-                                           saved['sign'],saved['yaw'],preview_size=sizes[key])
-                    wall = calibrar_parede(np.empty((0,3)),[s[1] for s in scans],scans[-1][2],guess,sizes[key])
-                except ValueError as exc:
-                    reason = f'{registration_error}. Identificação geométrica do fundo: {exc}'
-                    continue
+                wall = locate_wall(saved,reference,previous,scans,image,camera,delay,sizes[key])
+            except ValueError as exc:
+                reason = str(exc)
+                continue
             with mutex:
                 samples = list(raw_scans)
                 images = dict(frames)
@@ -235,7 +253,7 @@ def observe(node, expected, still_active, config):
                 return dict(version=1,id=uuid.uuid4().hex,collection=live.collection,
                             frame='camera_init',stamp=last[0],pose=last[2],map_id=key,
                             sign=saved['sign'],origin=saved['origin'],yaw=saved['yaw'],
-                            exclusion=saved['exclusion'],wall=wall,tag_id=key)
+                            exclusion=saved['exclusion'],wall=wall,tag_id=key,reference_sha256=digest)
         raise ValueError(reason if still_active() else 'Comando de missão deixou de estar ativo')
 
 

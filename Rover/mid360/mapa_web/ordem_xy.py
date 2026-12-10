@@ -14,7 +14,8 @@ import time
 import numpy as np
 
 ROOT = Path(os.environ.get('DOCKING_XY_DIR', '/data'))
-DOCK_OFFSETS_M = (2., 1.)
+DOCK_OFFSETS_M = (3., 1.)
+TAG_STANDOFF_M = .30  # distância horizontal da origem do MID360 à parede da tag
 ACTIVE = ('recebida', 'executando')
 MAX_BYTES = 12_000_000 + 4096
 
@@ -95,7 +96,7 @@ def check_wall(wall):
         raise ValueError('Orientação ou dimensões da parede inválidas')
 
 
-def store_map(payload, digest, *, replace_wall=False):
+def store_map(payload, digest, *, replace_wall=False, select=False):
     if hashlib.sha256(payload).hexdigest() != digest:
         raise ValueError('SHA-256 divergente ao cadastrar o mapa')
     meta, _ = decode(payload)
@@ -108,6 +109,13 @@ def store_map(payload, digest, *, replace_wall=False):
     folder.mkdir(exist_ok=True)
     target = folder/f'{key}.xy'
     with locked():
+        if select:
+            if status()['state'] in ACTIVE:
+                raise ValueError('Aguarde a conclusão da manobra para trocar o mapa')
+            if not meta.get('wall'):
+                raise ValueError('Sem parede calibrada para docking')
+            # The exit monitor otherwise prefers a maneuver in the old map frame.
+            atomic(ROOT/f'referencia-dock-{key}', b'mapa')
         if target.exists():
             previous = target.read_bytes()
             old, _ = decode(previous)
@@ -136,7 +144,7 @@ def docking_points(goal, wall):
     if not math.isfinite(length) or length < .01:
         raise ValueError('Eixo da estação inválido')
     outward = np.array([b, -a]) / length
-    depth = .50 if goal is None else float((np.asarray(goal)-center) @ outward)
+    depth = TAG_STANDOFF_M if goal is None else float((np.asarray(goal)-center) @ outward)
     if not math.isfinite(depth) or depth <= 0:
         raise ValueError('Destino incompatível com o eixo externo da estação')
     return [(center + outward*(depth+offset)).tolist() for offset in (*DOCK_OFFSETS_M, 0.)]
@@ -146,8 +154,11 @@ def station_geometry(meta):
     """Resolve também cadastros antigos. GPS do ponto original só vale no mesmo X,Y."""
     charge = meta.get('charging_point')
     wall = meta.get('wall')
-    if not wall or not charge:
+    if not wall:
         return meta
+    if not charge:
+        points = docking_points(None, wall)
+        return dict(meta, goal=points[-1], approach_points=points)
     xy = charge.get('xy') if isinstance(charge, dict) else None
     if (not isinstance(xy, list) or len(xy) != 2 or
             not all(type(v) in (int, float) and math.isfinite(v) for v in xy)):
@@ -158,8 +169,25 @@ def station_geometry(meta):
     gps = charge.get('gps') or {}
     if math.dist(xy, goal) > 1e-6 and gps.get('latitude') is not None:
         charge['gps'] = dict(source='unavailable', datum='WGS84', latitude=None, longitude=None,
-                             reason='A posição GPS cadastrada corresponde ao destino anterior fora do eixo.')
+                             reason='A posição GPS cadastrada corresponde ao destino anterior.')
     return dict(meta, charging_point=charge, goal=goal, approach_points=points)
+
+
+def previous_dock_geometry(key, digest):
+    """Último referencial da mesma revisão, apenas para iniciar o registro LiDAR."""
+    pointer = ROOT / f'referencia-dock-{map_id(key)}'
+    try:
+        job = pointer.read_text().strip()
+        if not re.fullmatch('[0-9a-f]{32}', job):
+            return None
+        meta, points = decode((ROOT / (job + '.xy')).read_bytes())
+        if (meta['id'] != job or meta.get('kind') != 'docking' or meta.get('map_id') != key
+                or meta.get('reference_sha256') != digest):
+            return None
+        check_wall(meta.get('wall'))
+        return meta['wall'], points
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def prepared_reference(request):
@@ -170,6 +198,9 @@ def prepared_reference(request):
     if not path.exists():
         raise ValueError(f'Mapa {key} ausente na Raspberry. Calibre a parede e salve com esse ID.')
     payload = path.read_bytes()  # atomic replacement leaves readers on one complete revision
+    digest = hashlib.sha256(payload).hexdigest()
+    if request.get('reference_sha256', digest) != digest:
+        raise ValueError('Mapa cadastrado mudou durante a identificação da estação')
     saved, points = decode(payload)
     if saved.get('map_id') != key or saved.get('kind') != 'mapa':
         raise ValueError('Cadastro de mapa inconsistente')
@@ -205,7 +236,7 @@ def prepared_reference(request):
     meta = dict(request, kind='docking', goal=goal, wall_center=observed['center'],
                 approach_points=approach,
                 home_gps=(saved.get('charging_point') or {}).get('gps'),
-                reference_sha256=hashlib.sha256(payload).hexdigest())
+                reference_sha256=digest)
     return meta, transformed
 
 
@@ -328,6 +359,9 @@ if __name__ == '__main__':
         path = ROOT/'mapas'/f'{key}.xy'
         saved = decode(path.read_bytes())[0] if path.exists() else {}
         print(json.dumps(dict(wall=saved.get('wall'),name=saved.get('map'))))
+    elif sys.argv[1] == 'selecionar-mapa':
+        print(json.dumps(store_map(sys.stdin.buffer.read(MAX_BYTES+1), sys.argv[2],
+                                   replace_wall=True, select=True)))
     elif sys.argv[1] == 'cadastrar':
         print(json.dumps(store_map(sys.stdin.buffer.read(MAX_BYTES+1), sys.argv[2],
                                    replace_wall=sys.argv[3:] == ['--substituir'])))

@@ -139,14 +139,32 @@ esse endereço, depois de parar:
 
 ## Conferir funcionamento
 
+Para investigar uma missão de docking que aguarda em AUTO, rode este comando no PC com o rover parado. Ele mede na própria Raspberry a idade da nuvem e da odometria com o mesmo timestamp.
+
 ```bash
-ssh rover@192.168.0.167 \
+ssh rover@Rover-1.local \
+  'docker exec rover-mid360-fastlio /opt/rover/Rover/companion/entrypoint.sh python /test/verificar.py --seconds 30 --docking --stationary'
+```
+
+O MID360 publica a 10 Hz. Na Raspberry, o adaptador entrega ao FAST-LIO uma varredura completa a cada duas, cerca de 5 Hz, com os tempos originais dos pontos. A IMU continua na frequência do sensor. Isso dá ao estimador tempo para processar as varreduras enquanto a câmera identifica a tag.
+
+Compare `fresh_pairs` com `pairs`. Para contar como recente, tanto a nuvem quanto a pose devem chegar com idade inferior a 0,55 s. `p95_age_s` informa a idade abaixo da qual chegaram 95% dos pares. O teste também verifica a continuidade dos dados. Para conferir a identificação da tag e a localização no mapa da estação 0, ainda com o rover parado, use o teste de percepção embarcado.
+
+```bash
+ssh rover@Rover-1.local \
+  'docker exec rover-missao-dock /opt/rover/Rover/companion/entrypoint.sh python /opt/mapa/missao_tag.py --verificar 0'
+```
+
+Para medir também a entrada do sensor ou consultar os containers, use os comandos abaixo.
+
+```bash
+ssh rover@Rover-1.local \
   'cd ~/mid360/fast_lio_raspberry && docker compose ps'
 
-ssh rover@192.168.0.167 \
+ssh rover@Rover-1.local \
   'docker logs --tail 30 rover-mid360-fastlio'
 
-ssh rover@192.168.0.167 \
+ssh rover@Rover-1.local \
   'docker exec rover-mid360-fastlio /opt/rover/Rover/companion/entrypoint.sh python /test/verificar.py --seconds 30 --stationary'
 ```
 
