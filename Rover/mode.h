@@ -529,6 +529,8 @@ public:
     // set desired heading-delta, turn-rate and speed
     void set_desired_heading_delta_and_speed(float yaw_delta_cd, float target_speed);
     void set_desired_turn_rate_and_speed(float turn_rate_cds, float target_speed);
+    void note_dock_fix(uint32_t sample_ms);
+    bool has_dock_velocity_and_fix() const;
 
     // set steering and throttle (-1 to +1).  Only called from scripts
     void set_steering_and_throttle(float steering, float throttle);
@@ -567,6 +569,8 @@ protected:
     // scurves provide path planning and object avoidance but cannot handle fast updates to the destination (for fast updates use position controller input shaping)
     bool use_scurves_for_navigation() const;
 
+    uint32_t _dock_fix_ms;
+    bool _have_dock_fix;
     SubMode _guided_mode;    // stores which GUIDED mode the vehicle is in
 
     // attitude control

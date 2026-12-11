@@ -1,4 +1,5 @@
 #include "Rover.h"
+#include <AP_VisualOdom/AP_VisualOdom.h>
 
 /**
  *
@@ -19,6 +20,7 @@
 static struct {
     uint8_t fail_count;         // number of iterations ekf or dcm have been out of tolerances
     uint8_t bad_variance : 1;   // true if ekf should be considered untrusted (fail_count has exceeded EKF_CHECK_ITERATIONS_MAX)
+    bool deferred_dock_hold;
     uint32_t last_warn_time;    // system time of last warning in milliseconds.  Used to throttle text warnings sent to GCS
 } ekf_check_state;
 
@@ -39,6 +41,13 @@ void Rover::ekf_check()
         AP_Notify::flags.ekf_bad = ekf_check_state.bad_variance;
         failsafe_ekf_off_event();   // clear failsafe
         return;
+    }
+
+    // A failsafe is latched until the EKF recovers. Recheck the exception
+    // throughout that event so loss of the external fix still commands HOLD.
+    if (ekf_check_state.deferred_dock_hold && control_mode->requires_position() &&
+        !can_continue_lio_docking()) {
+        set_mode(mode_hold, ModeReason::EKF_FAILSAFE);
     }
 
     // compare compass and velocity variance vs threshold
@@ -146,6 +155,20 @@ bool Rover::ekf_position_ok()
     }
 }
 
+bool Rover::can_continue_lio_docking() const
+{
+#if HAL_VISUALODOM_ENABLED && HAL_NAVEKF3_AVAILABLE
+    const AP_VisualOdom *odom = AP::visualodom();
+    nav_filter_status status{};
+    return g.fs_ekf_action == FS_EKF_HOLD_EXCEPT_LIO_DOCK &&
+           control_mode == &mode_guided && mode_guided.has_dock_velocity_and_fix() &&
+           failsafe.triggered == 0 && ahrs.get_posvelyaw_source_set() == 1 &&
+           odom && odom->healthy() && ahrs.get_filter_status(status) && status.flags.attitude;
+#else
+    return false;
+#endif
+}
+
 // perform ekf failsafe
 void Rover::failsafe_ekf_event()
 {
@@ -171,6 +194,13 @@ void Rover::failsafe_ekf_event()
             return;
         case FS_EKF_REPORT_ONLY:
             break;
+        case FS_EKF_HOLD_EXCEPT_LIO_DOCK:
+            if (can_continue_lio_docking()) {
+                ekf_check_state.deferred_dock_hold = true;
+                gcs().send_text(MAV_SEVERITY_WARNING, "Dock: EKF failsafe, following FAST-LIO");
+                break;
+            }
+            FALLTHROUGH;
         case FS_EKF_HOLD:
         default:
             set_mode(mode_hold, ModeReason::EKF_FAILSAFE);
@@ -189,6 +219,7 @@ void Rover::failsafe_ekf_off_event(void)
     }
 
     failsafe.ekf = false;
+    ekf_check_state.deferred_dock_hold = false;
     LOGGER_WRITE_ERROR(LogErrorSubsystem::FAILSAFE_EKFINAV,
                              LogErrorCode::FAILSAFE_RESOLVED);
     gcs().send_text(MAV_SEVERITY_CRITICAL,"EKF failsafe cleared");

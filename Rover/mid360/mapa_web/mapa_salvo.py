@@ -61,7 +61,7 @@ class MapSelection:
                 meta = dict(track.get('docking') or {})
                 if meta.get('map_id', track.get('map_id')) is None:
                     raise ValueError('Mapa sem ID de estação. Cadastro de docking preservado.')
-                if not meta.get('wall'):
+                if not (meta.get('stations') or meta.get('charging_point') or meta.get('wall')):
                     raise ValueError('Mapa sem parede calibrada. Cadastro de docking preservado.')
                 key = orders.map_id(meta.get('map_id', track.get('map_id')))
                 if meta.get('collection') is None:
@@ -75,7 +75,7 @@ class MapSelection:
                 meta = orders.station_geometry(meta)
                 data = orders.encode(meta, load_points(self.folder/(name+'.ply')))
                 orders.decode(data)
-                orders.check_wall(meta['wall'])
+                orders.map_stations(meta)
                 digest = hashlib.sha256(data).hexdigest()
                 while True:
                     with self.condition:
@@ -222,13 +222,32 @@ class SavedReference:
             result['trail'] = transform(path,self.reg.correction).tolist()
         return result
 
-    def live_layer(self, name):
-        """Bring the archived geometry back to the current FAST-LIO frame."""
+    def inverse_frame(self):
+        """Rigid transform from saved coordinates to this FAST-LIO session."""
         origin = transform(np.array([[*self.base[:2], self.dz]]), self.reg.correction)[0]
         yaw = self.base[2] + self.reg.correction[2]
         c, s = math.cos(yaw), math.sin(yaw)
-        inverse = np.array([[c,-s,0], [s,c,0], [0,0,1]])
+        return origin, np.array([[c,-s,0], [s,c,0], [0,0,1]])
 
+    def station_layer(self):
+        origin, inverse = self.inverse_frame()
+        meta = self.track.get('docking') or {}
+        stations = orders.map_stations(dict(meta, map_id=meta.get('map_id', self.track.get('map_id'))))
+        for entry in stations.values():
+            xy = ((np.array(entry['goal']) - origin[:2]) @ inverse[:2,:2]).tolist()
+            wall = entry['wall']
+            if wall:
+                entry['wall'] = dict(wall, center=((wall['center']-origin) @ inverse).tolist(),
+                                     across=(wall['across'] @ inverse).tolist(), up=(wall['up'] @ inverse).tolist())
+            entry['goal'] = xy
+            if entry.get('charging_point'):
+                entry['charging_point'] = dict(entry['charging_point'], xy=xy)
+            entry['approach_points'] = orders.docking_points(xy, entry['wall'])
+        return stations
+
+    def live_layer(self, name):
+        """Bring the archived geometry back to the current FAST-LIO frame."""
+        origin, inverse = self.inverse_frame()
         def to_live(points):
             return (np.asarray(points, dtype=float) - origin) @ inverse
 
@@ -246,7 +265,7 @@ class SavedReference:
         xy = charge.get('xy') or meta.get('goal') or (overlay.get('destination') or [])[:2]
         goal = to_live([*xy,0.])[:2].tolist() if xy else None
         reference = dict(name=name, map_id=meta.get('map_id', self.track.get('map_id')),
-                         wall=wall, goal=goal)
+                         wall=wall, goal=goal, stations=self.station_layer())
         if overlay.get('corners') and charge.get('source') != 'manual' and goal:
             display = dict(overlay, wall=wall, destination=[*goal, to_live(overlay['destination'])[2]])
             for field in ('corners','points','wall_corners'):

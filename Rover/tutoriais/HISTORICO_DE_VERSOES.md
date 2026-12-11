@@ -1,5 +1,26 @@
 # Histórico de versões do rover
 
+## 11/12/2026 · Docking com correção de rumo após P2 e chegada a até 5 cm em HOLD
+
+**Commit** `feat(rover): prioriza o rumo após P2 e confirma o docking a até 5 cm em HOLD`
+
+**Revisão de base** `357d0d00ec` na branch `roverCitenel`.
+
+- **Trajetória e parada.** De P2 ao destino, a Raspberry usa cada pose registrada do FAST-LIO para apontar a frente do rover para o X,Y de recarga. Com o rumo alinhado, o avanço chega a 12 cm/s até P1. A 12° de erro, o controlador usa cerca de 30% do avanço. A partir de 20°, gira no lugar e retoma o avanço ao voltar a 7°. Após P1, reduz a velocidade para frear antes do plano do destino. A chegada exige HOLD confirmado e pelo menos um segundo em repouso dentro de 5 cm no mapa. Se parar antes e fora do raio, pode revalidar a pose e tentar uma vez mais enquanto houver espaço à frente. O mapScan mostra o erro de rumo para o destino e o desvio lateral. [Operação do docking](mid360/MAPA_WEB.md)
+- **Escolha da estação e localização.** Um mapa pode guardar várias estações, cada uma com ID de AprilTag e ponto de recarga. A missão pode escolher a estação cadastrada mais próxima da pose localizada. A Raspberry publica a odometria FAST-LIO para o EKF3. O perfil de docking usa ExternalNav para X,Y e o perfil de navegação dá prioridade ao GPS disponível. A ação opcional `FS_EKF_ACTION=3` permite manter GUIDED durante uma falha de EKF enquanto a Cube confirma localização externa recente e comandos de baixa velocidade. A perda das condições durante a manobra aciona HOLD. [Seletor de fontes na Cube](../companion/cube/fastlio-source.lua) · [Condições do failsafe](../ekf_check.cpp)
+- **Limpeza do mapa ao vivo.** Para apagar um ponto antigo, o mapScan exige que cinco varreduras distintas em até 30 s atravessem sua célula e meçam uma superfície pelo menos 20 cm atrás. Um retorno mais próximo protege a região encoberta. Assim, o mapa pode remover o rastro de uma pessoa que saiu e preservar a parede quando alguém passa na frente dela. [Critério de visibilidade](../mid360/mapa_web/visibilidade.py)
+- **Acionamento e câmera.** O repositório inclui o perfil Lua dos quatro C620 por CAN e a cópia do alocador PWM lido da Cube. O Lua reserva os itens de entrega do controle à Raspberry para que a missão de docking siga para GUIDED. A transmissão do Samsung passa a obedecer aos comandos MAVLink de iniciar e parar captura. A missão de exemplo solicita vídeo antes da entrada. [Perfil CAN e estado da placa](lua/CUBE_CAN.md) · [Operação da câmera](docking_apriltag/README.md)
+
+### O que foi verificado
+
+| Ambiente | Resultado |
+| --- | --- |
+| Última missão física antes do ajuste | A Cube passou de AUTO para GUIDED e terminou em HOLD. O registro da estação 0 indicou interrupção a 29,38 cm do destino, com 15,5 cm de desvio lateral e 33,17° entre a frente do rover e o destino. |
+| Simulação do controlador atualizado | Nos 60 cenários com variações de atraso, resposta ao giro e ruído, o erro final ficou entre 1,92 e 4,65 cm. Todos confirmaram a parada antes de cruzar o plano do destino. Vinte cenários partiram da geometria da última interrupção, incluindo o caso espelhado. |
+| Testes no PC | Passaram 136 testes do mapScan, 14 de docking por AprilTag e 2 de controle de vídeo por MAVLink. O teste Lua confirmou a entrega da missão à Raspberry. |
+| ArduRover SITL | Os cinco casos de failsafe passaram. O simulador confirmou HOLD com registro expirado, fonte GPS, velocidade acima do limite e ação convencional de EKF. A seleção de MANUAL pelo operador foi respeitada. |
+| Rover físico após o ajuste | O executor foi atualizado na Raspberry. A precisão final do novo controle ainda precisa ser medida no rover em movimento. |
+
 ## 10/12/2026 · Mapeamento com filtro de movimento e docking pelo eixo da estação
 
 **Commit** `feat(rover): integra o filtro de movimento ao mapScan e o seguimento do eixo ao docking`

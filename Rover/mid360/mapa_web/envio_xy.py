@@ -135,7 +135,7 @@ class Envio(RemoteOrders):
                 if (archive_only or not reply.get('preserved')) and reply['sha256'] != digest:
                     raise ValueError('Revisão de mapa não confirmada')
                 if archive_only:
-                    info = 'parede cadastrada' if reply['dock'] else 'sem parede calibrada para docking'
+                    info = f"estação {meta.get('tag_id',meta['map_id'])} · {len(meta.get('stations') or [1])} destino(s) de recarga"
                     return f"Mapa {reply['map_id']} salvo no PC ({name}.ply) e na Raspberry · {info}."
             data = encode(meta, points)
             digest = hashlib.sha256(data).hexdigest()

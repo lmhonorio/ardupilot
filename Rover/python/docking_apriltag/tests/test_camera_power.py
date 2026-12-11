@@ -1,4 +1,4 @@
-"""Exercise the Samsung HTTP contract with two independent readers."""
+"""Exercise the Samsung HTTP contract with independent read-only consumers."""
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import threading
@@ -12,7 +12,7 @@ from docking_apriltag.camera import MjpegCamera
 
 
 class CameraPower(unittest.TestCase):
-    def test_last_reader_switches_off(self):
+    def test_readers_never_switch_phone(self):
         enabled = False
         clients = 0
         posts = []
@@ -76,11 +76,22 @@ class CameraPower(unittest.TestCase):
                 time.sleep(.02)
             self.assertGreater(reader.sequence, 0)
             return reader
+        # The stream may be unavailable on boot, then enabled by MAVLink.
+        stopped = MjpegCamera(config)
+        self.addCleanup(stopped.close)
+        time.sleep(.15)
+        self.assertFalse(enabled)
+        self.assertEqual(posts, [])
+        stopped.close()
+        enabled = True
         first = open_reader()
         second = open_reader()
         first.close()
         self.assertTrue(enabled)
+        deadline = time.monotonic()+1
+        while clients != 1 and time.monotonic() < deadline:
+            time.sleep(.02)
         self.assertEqual(clients, 1)
         second.close()
-        self.assertFalse(enabled)
-        self.assertEqual(posts, ['/mjpeg/on', '/mjpeg/off'])
+        self.assertTrue(enabled)
+        self.assertEqual(posts, [])

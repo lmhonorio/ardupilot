@@ -90,7 +90,7 @@ def page(canvas, doc):
     canvas.setFillColor(INK)
     canvas.drawString(MARGIN, PAGE_H-17, 'ROVER  /  REFERÊNCIA DE COMANDOS')
     canvas.setFont('Body', 7)
-    canvas.drawString(MARGIN, 22, '03/12/2026  •  ROS 2 Jazzy  •  comandos selecionáveis')
+    canvas.drawString(MARGIN, 22, '11/12/2026  •  ROS 2 Jazzy  •  comandos selecionáveis')
     canvas.drawRightString(PAGE_W-MARGIN, 22, f'Página {doc.page}')
     canvas.restoreState()
 

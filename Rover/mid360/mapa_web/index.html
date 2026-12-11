@@ -3,9 +3,9 @@
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0e1820;color:#eff5f7;font:16px system-ui,sans-serif}header,footer,nav{display:flex;align-items:center;gap:1rem;padding:.8rem 1.3rem;flex-wrap:wrap}header{border-bottom:1px solid #3d4c55}h1{font-size:1.35rem;margin:0 auto 0 0}button,select{font:inherit;color:inherit;background:#243641;border:1px solid #5c737d;border-radius:5px;padding:.45rem .8rem}button{cursor:pointer}button:disabled{opacity:.45}#save{background:#0c675d}main{position:relative}canvas{display:block;width:100%;height:65vh;touch-action:none;background:#101c24}#empty{pointer-events:none;position:absolute;top:45%;width:100%;text-align:center}footer{font-size:.88rem;color:#bad0d6}output{color:#a0e7cf}
 </style><header><h1><img id="brandIcon" width="28" height="28" alt="" style="vertical-align:middle;margin-right:.5rem">mapScan</h1><span id="status" role="status"></span><button id="save" disabled>Salvar mapa por ID</button><button id="reset" disabled>Novo mapa</button><button id="lio" disabled>Zerar FAST-LIO</button></header>
-<nav><label><input id="motionFilter" type="checkbox" disabled> Usar filtro de movimento no mapa</label><span id="filterInfo" role="status"></span><button id="capture" disabled>Capturar estrutura do rover</button><span id="mask" role="status"></span><button id="clearMask" hidden>Remover exclusão</button></nav>
+<nav><label><input id="motionFilter" type="checkbox" disabled> Usar filtro de movimento no mapa e na navegação</label><span id="filterInfo" role="status"></span><button id="capture" disabled>Capturar estrutura do rover</button><span id="mask" role="status"></span><button id="clearMask" hidden>Remover exclusão</button></nav>
 <nav><label>Visualizar <select id="source"><option value="">Ao vivo</option></select></label><span id="mapSync" role="status"></span><button id="load" disabled>Carregar mapa salvo</button><button id="useLive" disabled>Usar como mapa ao vivo</button><button id="top">Vista superior</button><button id="fit">Enquadrar</button><output id="notice" aria-live="polite"></output></nav>
-<nav><label><input id="trail" type="checkbox" checked> Percurso</label><button id="clearTrail" disabled>Apagar percurso</button><span id="coords"></span><button id="pick" disabled>Escolher destino</button><button id="go" disabled>Docking no X,Y (Raspberry)</button><button id="calibrate" disabled>Calibrar parede do dock</button><button id="tag" disabled>Ir até o AprilTag</button><button id="auto" disabled>Ir via AUTO</button><button id="stop" disabled>Cancelar navegação</button><output id="tagInfo" aria-live="polite"></output><span id="navstate"></span><output id="autostate" aria-live="polite"></output></nav>
+<nav><label><input id="trail" type="checkbox" checked> Percurso</label><button id="clearTrail" disabled>Apagar percurso</button><span id="coords"></span><button id="pick" disabled>Escolher destino</button><button id="go" disabled>Docking no X,Y (Raspberry)</button><button id="calibrate" disabled>Calibrar parede do dock</button><button id="tag" disabled>Docking mais próximo</button><button id="auto" disabled>Ir via AUTO</button><button id="stop" disabled>Cancelar navegação</button><output id="tagInfo" aria-live="polite"></output><span id="navstate"></span><output id="autostate" aria-live="polite"></output></nav>
 <output id="dockErrors" style="display:block;padding:0 1.3rem" title="J = erro XY em centímetros ao quadrado + 2 × erro de rumo em graus ao quadrado"></output>
 <main><canvas aria-label="Nuvem tridimensional do MID360"></canvas><div id="empty">Aguardando mapa</div></main><footer>Arraste para girar · Shift + arrastar ou botão direito para deslocar · Roda para aproximar · Cores indicam altura</footer>
 <script>
@@ -20,7 +20,7 @@ el('brandIcon').src=el('mapIcon').href;
 let savedMap=null,viewCollection=null,displayFrame=null,refreshNumber=0,poseTimer;
 let selectionQueue=Promise.resolve(),selecting=0;
 let liveCandidate=null,promoting=false;
-let activeReference=null;
+let activeReference=null, stations={}, stationMapId=null;
 function candidate(value, reason='Selecione um mapa salvo e aguarde a localização do rover.'){
  liveCandidate=value;el('useLive').disabled=!value||promoting;
  el('useLive').title=value?'Continuar a coleta sobre este mapa':reason;
@@ -85,6 +85,10 @@ function draw(){
    line(circle,stale?'#89949a':'#60e2be');
    if(exclusion>0){const inner=circle.map(([x,y,z])=>[pose[0]+(x-pose[0])*exclusion/radius,pose[1]+(y-pose[1])*exclusion/radius,z]);line(inner,'#ffab62')}
  }
+ for(const st of Object.values(stations)){
+   const [x,y]=project([...st.goal, st.wall?.center?.[2]??cz]);ctx.fillStyle='#f2ce66';
+   ctx.beginPath();ctx.arc(x,y,4,0,2*Math.PI);ctx.fill();ctx.fillText('Estação '+st.tag_id,x+7,y-7);
+ }
  if(pose){const [x,y]=project(pose);ctx.beginPath();ctx.arc(x,y,6,0,Math.PI*2);ctx.fillStyle=stale?'#aaa':'#fff';ctx.fill();
    line([pose,[pose[0]+Math.cos(pose[3])*.45,pose[1]+Math.sin(pose[3])*.45,pose[2]]],ctx.fillStyle)}
  if(selected||goal){const mark=selected||goal;const [x,y]=project([mark[0],mark[1],tagOverlay?.destination?.[2]??pose?.[2]??cz]);ctx.strokeStyle='#fa82ce';ctx.lineWidth=3;ctx.strokeRect(x-5,y-5,10,10)}
@@ -122,7 +126,7 @@ function motivoDeEspera(state, choice){
  if(state.error)return state.error;
  if(!state.ready)return state.nav==='Conexão de navegação encerrada'?state.nav:(state.guided_wait||'Aguardando conexão MAVROS e rover armado em GUIDED');
  if(state.age===null||state.age>2||state.pose_age>2)return 'Aguardando mapa e posição recentes para o envio';
- if(!selected && !state.goal && state.nav==='Aguardando MAVROS, GUIDED e armamento manual')return 'Escolha um ponto no mapa ou clique em Ir até o AprilTag';
+ if(!selected && !state.goal && state.nav==='Aguardando MAVROS, GUIDED e armamento manual')return 'Escolha um ponto no mapa ou clique em Docking mais próximo';
  if(!state.goal && !selected && state.nav.startsWith('Destino cancelado:'))return state.nav+'. Sinal restabelecido. Escolha o destino novamente.';
  return state.goal || !selected ? state.nav : 'Destino selecionado';
 }
@@ -150,7 +154,9 @@ async function refresh(){
    const cm=job.xy_error_cm??100*job.distance,deg=job.heading_error_deg;
    const cost=job.dock_cost??(cm*cm+2*deg*deg);
    const live=job.state==='executando'&&job.online&&job.report_age_s>=0&&job.report_age_s<3;
-   el('dockErrors').textContent=(live?'Docking':'Última medição de docking')+' · Erro XY '+cm.toFixed(2)+' cm · Erro de rumo '+deg.toFixed(2)+'° · J = '+cost.toFixed(2);
+   const bearing=Number.isFinite(job.target_bearing_error_deg)?' · Frente → destino '+job.target_bearing_error_deg.toFixed(1)+'°':'';
+   const tolerance=Number.isFinite(job.arrival_tolerance_m)?' (limite '+(100*job.arrival_tolerance_m).toFixed(0)+' cm)':'';
+   el('dockErrors').textContent=(live?'Docking':'Última medição de docking')+' · Erro XY '+cm.toFixed(2)+' cm'+tolerance+' · Erro de rumo no eixo '+deg.toFixed(2)+'°'+bearing+' · J = '+cost.toFixed(2);
  }else{el('dockErrors').textContent=''}
  const list=state.files.join();
  if(list!==seen){
@@ -171,6 +177,7 @@ async function refresh(){
    choice=currentChoice;select.value=choice;resetView();
  }
  activeReference=choice?null:state.live_reference;
+ stationMapId=state.station_map_id??activeReference?.map_id;stations=choice?{}:(state.stations||{});
  el('mapSync').textContent=selecting?'Selecionando mapa…':state.map_selection?.message||'';
  const freshUntil=started+1000*(3-Math.max(state.age??Infinity,state.pose_age??Infinity));
  const connected=()=>state.live_connected && !state.offline && performance.now()<freshUntil;
@@ -206,7 +213,7 @@ async function refresh(){
  el('autostate').textContent=(!choice&&state.nav_enabled)?[state.auto_result,state.auto_wait&&('AUTO · '+state.auto_wait)].filter(Boolean).join(' '):'';
  tagReady=!state.goal&&!state.tag_busy&&!tagPending&&!state.auto_busy&&!autoPending&&!state.capturing&&!capturePending&&!estimatorBusy&&!state.error&&!choice&&state.nav_enabled&&state.age!==null&&state.age<2&&!stale&&!!pose;
  navReady=tagReady&&!!state.xy.online&&state.ready;
- el('tag').title=navReady?'Abrir na Raspberry o mapa da tag identificada e executar':(state.guided_wait||'Aguarde dados recentes do rover');
+ el('tag').title=navReady?'Localizar no mapa ativo da Raspberry e navegar à estação mais próxima':(state.guided_wait||'Aguarde dados recentes do rover');
  el('pick').disabled=!!choice||!pose||stale;el('go').disabled=!navReady||!selected;el('calibrate').disabled=!tagReady;el('tag').disabled=!navReady;
  el('stop').disabled=!state.goal||state.xy.state==='enviando';el('navstate').textContent=(!choice&&state.nav_enabled?'GUIDED · ':'')+motivoDeEspera(state,choice);
  el('status').textContent=state.offline?'Arquivo local':!state.live_connected?
@@ -245,7 +252,7 @@ async function refresh(){
    if(showLive){
      localizing='Rover não localizado no mapa selecionado · '+(result?.message||'Localizando…')+' · mostrando coleta ao vivo';
    }else{
-     data=savedMap.points;
+     data=savedMap.points;stations=track.docking?.stations||{};
      charging=track.docking?.charging_point;
      approachPoints=track.docking?.approach_points||null;dockWall=track.docking?.wall||track.tag_overlay?.wall||null;
      exclusion=track.exclusion||0;radius=track.radius??state.radius;
@@ -312,7 +319,7 @@ el('motionFilter').onchange=async()=>{
  finally{changingFilter=false;await refresh()}
 };
 function resetView(){
- candidate(null);
+ candidate(null);stations={};
  clearTimeout(poseTimer);savedMap=activeReference=null;displayFrame=null;picking=tagReady=autoReady=navReady=false;
  dockWall=approachPoints=tagOverlay=selected=goal=pose=null;trail=[];route=[];pts=new Float32Array();
  for(const id of ['go','auto','tag','calibrate','pick','save','reset','lio','capture'])el(id).disabled=true;
@@ -352,8 +359,8 @@ el('clearTrail').onclick=async()=>{
  }catch(e){el('notice').textContent=e.message}
 };
 function pedirId(salvar=false){
- const aviso=salvar?'Salvar substitui o mapa desse ID na Raspberry. Se a nova coleta estiver sem parede calibrada, o docking por tag ficará indisponível até calibrar e salvar novamente.':'Informe o ID usado para o destino.';
- const id=prompt('ID numérico do mapa (mesmo ID do AprilTag). '+aviso,String(tagOverlay?.id ?? activeReference?.map_id ?? ''));
+ const aviso=salvar?'Use o mesmo ID de mapa para cadastrar várias estações.':'Informe o ID usado para o destino.';
+ const id=prompt('ID numérico do mapa. '+aviso,String(stationMapId ?? activeReference?.map_id ?? tagOverlay?.id ?? ''));
  if(id===null)return null;
  if(!/^(0|[1-9][0-9]{0,5})$/.test(id.trim()))throw Error('ID de mapa inválido');
  return id.trim();
@@ -362,11 +369,15 @@ el('save').onclick=async()=>{
  try{
    if(chargingGpsWait===null)throw Error('O servidor de mapas precisa ser atualizado para salvar o ponto de recarga.');
    const id=pedirId(true);if(id===null)return;
-   const measured=tagOverlay && tagOverlay!==activeReference?.overlay && tagOverlay.id===Number(id) && tagOverlay.collection===collection;
-   const xy=selected||(!measured&&activeReference?.map_id===Number(id)?activeReference.goal:null);
+   const tag=prompt('ID numérico do AprilTag da estação de recarga',String(tagOverlay?.id ?? ''));
+   if(tag===null)return;
+   if(!/^(0|[1-9][0-9]{0,5})$/.test(tag.trim()))throw Error('ID do AprilTag inválido.');
+   const tag_id=Number(tag);
+   const measured=tagOverlay && tagOverlay.id===tag_id && tagOverlay.collection===collection;
+   const xy=selected||(!measured&&stationMapId===Number(id)?stations[tag_id]?.goal:null);
    if(!xy && !measured)
      throw Error('Clique em Escolher destino e marque a recarga, ou calibre a parede do AprilTag desse ID.');
-   const reply=await request('/save',{method:'POST',headers:{'X-Rover-Map':'save-recharge','X-Rover-Map-ID':id,'X-Rover-Collection':collection,'Content-Type':'application/json'},body:JSON.stringify({xy})});
+   const reply=await request('/save',{method:'POST',headers:{'X-Rover-Map':'save-recharge','X-Rover-Map-ID':id,'X-Rover-Collection':collection,'Content-Type':'application/json'},body:JSON.stringify({xy,tag_id})});
    el('notice').textContent=await reply.text();await refresh()
  }catch(e){el('notice').textContent=e.message}
 };
@@ -410,9 +421,9 @@ el('fit').onclick=frame;el('top').onclick=()=>{angle=0;tilt=Math.PI/2;draw()};
 canvas.oncontextmenu=e=>e.preventDefault();
 el('trail').onchange=draw;
 el('pick').onclick=()=>{picking=true;angle=0;tilt=Math.PI/2;draw();el('notice').textContent='Clique no destino na vista superior'};
-async function marcarTag(calibrar){
+async function calibrarParede(){
  if(!tagReady||tagPending||select.value)return;
- const endpoint=calibrar?'/calibrate-tag':'/goal-tag';
+ const endpoint='/calibrate-tag';
  focusedTag=tagOverlay=null;tagReady=false;tagPending=true;navReady=false;picking=false;selected=null;
  el('calibrate').disabled=el('tag').disabled=el('go').disabled=el('auto').disabled=true;draw();
  el('notice').textContent='PC identificando a tag e ajustando a parede do fundo na nuvem…';
@@ -422,8 +433,16 @@ async function marcarTag(calibrar){
  }catch(e){el('notice').textContent=e.message}
  finally{tagPending=false;await refresh()}
 }
-el('calibrate').onclick=()=>marcarTag(true);
-el('tag').onclick=()=>marcarTag(false);
+el('calibrate').onclick=calibrarParede;
+el('tag').onclick=async()=>{
+ if(!navReady||tagPending)return;
+ tagPending=true;el('tag').disabled=true;
+ try{
+   el('notice').textContent='Raspberry localizando o rover e escolhendo a recarga mais próxima…';
+   const reply=await request('/nearest-dock',{method:'POST',headers:{'X-Rover-Map':'navigate','X-Rover-Collection':collection}});
+   el('notice').textContent=await reply.text();
+ }catch(e){el('notice').textContent=e.message}finally{tagPending=false;await refresh()}
+};
 el('go').onclick=async()=>{if(!selected||!navReady)return;try{const id=pedirId();if(id===null)return;el('go').disabled=true;el('notice').textContent='Salvando e enviando mapa e destino…';const reply=await request('/goal',{method:'POST',headers:{'X-Rover-Map-ID':id,'X-Rover-Map':'navigate','X-Rover-Collection':collection},body:JSON.stringify(selected)});el('notice').textContent=await reply.text();selected=null;await refresh()}catch(e){el('notice').textContent=e.message}};
 el('auto').onclick=async()=>{
  if(!selected||!autoReady||autoPending||select.value)return;

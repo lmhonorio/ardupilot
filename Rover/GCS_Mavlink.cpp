@@ -786,6 +786,20 @@ void GCS_MAVLINK_Rover::handle_message(const mavlink_message_t &msg)
 {
     switch (msg.msgid) {
 
+    case MAVLINK_MSG_ID_NAMED_VALUE_INT: {
+        if (msg.sysid == mavlink_system.sysid && msg.compid == MAV_COMP_ID_PATHPLANNER &&
+            rover.control_mode == &rover.mode_guided && rover.arming.is_armed()) {
+            mavlink_named_value_int_t fix;
+            mavlink_msg_named_value_int_decode(&msg, &fix);
+            if (strncmp(fix.name, "DOCK_FIX", sizeof(fix.name)) == 0 && fix.value == 1) {
+                rover.mode_guided.note_dock_fix(fix.time_boot_ms);
+                break;
+            }
+        }
+        GCS_MAVLINK::handle_message(msg);
+        break;
+    }
+
     case MAVLINK_MSG_ID_SET_ATTITUDE_TARGET:
         handle_set_attitude_target(msg);
         break;

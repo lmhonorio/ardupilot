@@ -84,6 +84,7 @@ enum fs_ekf_action {
     FS_EKF_DISABLE = 0,
     FS_EKF_HOLD = 1,
     FS_EKF_REPORT_ONLY = 2,
+    FS_EKF_HOLD_EXCEPT_LIO_DOCK = 3,
 };
 
 #define DISTANCE_HOME_MINCHANGE 0.5f  // minimum distance to adjust home location

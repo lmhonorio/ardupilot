@@ -23,7 +23,8 @@ import numpy as np
 import yaml
 from controle_web import Navigation
 from navegacao import observed_floor
-from ordem_xy import docking_points, map_id, station_geometry
+from visibilidade import FREE_SCANS, FREE_WINDOW_S, VOXEL_M, voxel_observations
+from ordem_xy import docking_points, map_id, map_stations, station_geometry
 
 HERE = Path(__file__).resolve().parent
 LIVE_MAX_AGE = 3.
@@ -39,11 +40,15 @@ HEADER = ('ply\nformat binary_little_endian 1.0\nelement vertex {}\n'
 
 class Map:
     def __init__(self, yaw_offset=0., inverted=True, lidar_origin=(0., 0., 0.), radius=WEB_MAP_MIN_RANGE_XY_M,
-                 *, max_depth_below_lidar=None, min_range_xy=0., keep_tag_scans=False, stable_seconds=0.):
+                 *, max_depth_below_lidar=None, min_range_xy=0., keep_tag_scans=False, stable_seconds=0.,
+                 free_scans=0):
         self.cells = {}
         self.reference_cells = {}
         self.reference = {}
         self.stable_seconds = stable_seconds
+        self.free_scans = free_scans
+        self.free_observations = {}
+        self.removed_voxels = 0
         self.pending = {}
         self.last_prune = 0.
         self.lock = threading.RLock()
@@ -68,6 +73,8 @@ class Map:
         self.latest_scan = None
         self.trail = []
         self.dock_walls = {}
+        self.stations = {}
+        self.station_map_id = None
         self.tag_overlay = None
         self.tag_scans = deque(maxlen=64 if keep_tag_scans else 0)
         self.pose_samples = deque(maxlen=64)
@@ -82,11 +89,15 @@ class Map:
             self.reference_cells.clear()
             self.reference = {}
             self.pending.clear()
+            self.free_observations.clear()
+            self.removed_voxels = 0
             self.last_prune = 0.
             self.near_ranges.clear()
             self.hidden.clear()
             self.trail.clear()
             self.dock_walls.clear()
+            self.stations.clear()
+            self.station_map_id = None
             self.tag_scans.clear()
             self.tag_overlay = None
             self.pose_samples.clear()
@@ -149,10 +160,15 @@ class Map:
         with self.lock:
             collection = self.collection
         pose = self.lidar_pose(odom) if odom is not None else None
-        if (self.min_range_xy or self.max_depth_below_lidar is not None) and pose is None:
+        stamp = msg.header.stamp.sec + msg.header.stamp.nanosec*1e-9
+        needs_pose = self.min_range_xy or self.max_depth_below_lidar is not None
+        points = cloud_xyz(msg) if pose is not None or not needs_pose else ()
+        if not len(points):
+            # A missing pose or an empty scan cannot establish free space.
+            with self.lock:
+                if collection == self.collection and stamp > self.cloud_stamp:
+                    self.free_observations.clear()
             return
-        points = cloud_xyz(msg)
-        if not len(points):return
         # Rx(pi) for an upside-down sensor initialized on level ground.
         points = points * np.array([1, self.axis_sign, self.axis_sign], dtype=points.dtype)
         yaw_delta = 0.
@@ -176,10 +192,9 @@ class Map:
             cutoff = points.dtype.type(pose[2] - self.max_depth_below_lidar)
             keep = points[:, 2] >= cutoff
             points, ranges = points[keep], ranges[keep]
-        keys, indices = np.unique(np.floor(points / .10).astype(np.int64),
+        keys, indices = np.unique(np.floor(points / VOXEL_M).astype(np.int64),
                                   axis=0, return_index=True)
         with self.lock:
-            stamp = msg.header.stamp.sec + msg.header.stamp.nanosec*1e-9
             if collection != self.collection:
                 return
             if start_collection is not None:
@@ -187,6 +202,8 @@ class Map:
                 self.reset(start_collection, new_origin=True)
             elif stamp <= self.cloud_stamp:
                 return
+            if stamp-self.cloud_stamp > 2.:
+                self.free_observations.clear()
             self.cloud_stamp = stamp
             if pose is not None:
                 self.latest_scan = (stamp, capture_points, pose)
@@ -204,7 +221,15 @@ class Map:
             if self.stable_seconds and stamp-self.last_prune >= max_gap:
                 self.pending = {k: span for k, span in self.pending.items() if stamp-span[1] <= max_gap}
                 self.last_prune = stamp
-            for key, idx in zip(map(tuple, keys), indices):
+            keys = list(map(tuple, keys))
+            if self.free_scans and (self.cells or self.reference_cells):
+                odom_stamp = (odom.header.stamp.sec + odom.header.stamp.nanosec*1e-9
+                              if pose is not None else -math.inf)
+                if abs(odom_stamp-stamp) <= .05:
+                    self.remove_departed(capture_points, pose, keys, stamp)
+                else:
+                    self.free_observations.clear()
+            for key, idx in zip(keys, indices):
                 if self.stable_seconds and key not in self.cells:
                     span = self.pending.get(key)
                     if (span is None and key not in self.reference_cells and
@@ -233,9 +258,41 @@ class Map:
                     self.hidden.discard(key)
                 self.cells[key] = points[idx].copy()
                 self.reference_cells.pop(key, None)
+            if self.free_scans and self.full and len(self.cells)+len(self.reference_cells)+len(self.pending) < POINT_LIMIT:
+                self.full = False
             self.updated = time.monotonic()
             self.condition.notify_all()
             return True
+
+    def remove_departed(self, returns, pose, hit_keys, stamp):
+        # A registered hit or foreground veto invalidates earlier free-space evidence.
+        # A scan which samples another direction contributes nothing.
+        cutoff = stamp - FREE_WINDOW_S
+        hits = set(hit_keys)
+        votes = {key: times for key, times in self.free_observations.items()
+                 if times[-1] >= cutoff and key not in hits}
+        observations = voxel_observations((self.cells, self.reference_cells), returns, pose[:3],
+                                          max(self.min_range_xy, self.exclusion), self.max_depth_below_lidar)
+        removed = []
+        for key, free in observations:
+            if not free:
+                votes.pop(key, None)
+            elif key not in hits:
+                recent = [t for t in votes.get(key, ()) if t >= cutoff]
+                recent.append(stamp)
+                if len(recent) >= self.free_scans:
+                    removed.append(key)
+                    votes.pop(key, None)
+                else:
+                    votes[key] = recent
+        self.free_observations = votes
+        for key in removed:
+            self.cells.pop(key, None)
+            self.reference_cells.pop(key, None)
+            self.pending.pop(key, None)
+            self.near_ranges.pop(key, None)
+            self.hidden.discard(key)
+        self.removed_voxels += len(removed)
 
     def use_reference(self, cells, reference):
         with self.lock:
@@ -244,12 +301,23 @@ class Map:
             if len(self.cells)+len(cells) > POINT_LIMIT:
                 raise ValueError('A soma do mapa escolhido e da coleta excede o limite de pontos.')
             self.reference_cells, self.reference = cells, reference
+            self.free_observations.clear()
+            self.stations = dict(reference.get('stations', {}))
+            self.station_map_id = reference.get('map_id')
+            self.dock_walls.clear()
 
     def dock_wall(self, key):
         if key in self.dock_walls:
             return self.dock_walls[key]
-        if self.reference.get('map_id') == key:
+        if str(key) in self.stations:
+            return self.stations[str(key)].get('wall')
+        if not self.reference.get('stations') and self.reference.get('map_id') == key:
             return self.reference.get('wall')
+
+    def stations_with_destination(self, key, tag, charging, wall):
+        stations = dict(self.stations) if self.station_map_id == key else {}
+        stations[str(tag)] = dict(tag_id=tag, goal=charging['xy'], charging_point=charging, wall=wall)
+        return map_stations(dict(stations=stations))
 
     def visible_points(self, preview=False):
         values = ([point for k, point in self.cells.items() if k not in self.hidden]
@@ -362,7 +430,7 @@ def resume_live_map(live, folder, name, *, filtered=False):
             track['radius'] != live.search_radius or meta['stable_seconds'] != live.stable_seconds):
         raise ValueError('Sessão FAST-LIO ou montagem incompatível com a cópia da coleta')
     points = load_points(folder/(name+'.ply'))
-    cells = dict(zip(map(tuple, np.floor(points/.10).astype(np.int64)), points))
+    cells = dict(zip(map(tuple, np.floor(points/VOXEL_M).astype(np.int64)), points))
     if len(cells) != len(points):
         raise ValueError('Voxels duplicados na cópia da coleta')
     live.collection = meta['collection']
@@ -372,8 +440,11 @@ def resume_live_map(live, folder, name, *, filtered=False):
     live.tag_overlay = track.get('tag_overlay')
     if live.tag_overlay and live.tag_overlay.get('wall'):
         live.tag_overlay['destination'][:2] = docking_points(None, live.tag_overlay['wall'])[-1]
+    live.reference = track.get('live_reference') or {}
+    live.stations = map_stations(meta)
+    live.station_map_id = meta.get('map_id')
     if meta.get('wall'):
-        live.dock_walls[meta['map_id']] = meta['wall']
+        live.dock_walls[meta.get('tag_id',meta['map_id'])] = meta['wall']
 
     return instance
 
@@ -433,17 +504,19 @@ def main():
     def new_map():
         return Map(math.radians(args.frente_graus), args.montagem == 'invertida', mapping['extrinsic_T'],
                    args.raio, max_depth_below_lidar=WEB_MAP_DEPTH_BELOW_LIDAR_M,
-                   min_range_xy=WEB_MAP_MIN_RANGE_XY_M, keep_tag_scans=args.navegar, stable_seconds=10.)
+                   min_range_xy=WEB_MAP_MIN_RANGE_XY_M, keep_tag_scans=args.navegar, stable_seconds=10.,
+                   free_scans=FREE_SCANS)
 
+    save_lock = threading.Lock()
     original, experiment = new_map(), new_map()
     live = original
     resume = os.environ.pop('ROVER_MAPA_RETOMAR', '')
     session = resume_live_map(live, folder, resume) if resume else None
     filtered_resume = os.environ.pop('ROVER_MAPA_RETOMAR_FILTRADO', '')
     if filtered_resume:
+        # Restore the experimental points for later comparison. Only the checkbox selects them.
         if resume_live_map(experiment, folder, filtered_resume, filtered=True) != session:
             raise ValueError('As coletas original e filtrada pertencem a sessões diferentes.')
-        live = experiment
     stream_ok = False
     from mapa_salvo import MapSelection, SavedViews
     saved_views = SavedViews(folder, live)
@@ -486,7 +559,9 @@ def main():
                     status = dict(radius=args.raio, min_range_xy=live.min_range_xy, mounting=args.montagem, count=len(live.cells)-len(live.hidden)+len(live.reference_cells),
                                   motion_filter=(live is experiment), filter_source=fusion.source,
                                   filter_message=fusion.message, filter_weight=fusion.filter.model_weight,
-                                  live_reference=live.reference,
+                                  live_reference=live.reference, stations=live.stations, station_map_id=live.station_map_id,
+                                  removed_voxels=live.removed_voxels, free_scans=live.free_scans,
+                                  free_window_s=FREE_WINDOW_S,
                                   pending_voxels=len(live.pending), age=age, full=live.full, collection=live.collection, tag_overlay=live.tag_overlay,
                                   exclusion=live.exclusion, capturing=live.capture_frames is not None)
                     status.update(pose=live.pose, pose_age=time.monotonic()-live.pose_time if live.pose else None,
@@ -511,9 +586,12 @@ def main():
                 data = json.loads(track.read_bytes()) if track.exists() else {}
                 if 'docking' in data:
                     data['docking'] = station_geometry(data['docking'])
+                    meta = data['docking']
+                    meta['stations'] = map_stations(dict(meta, map_id=meta.get('map_id', data.get('map_id'))))
                 overlay = data.get('tag_overlay')
                 if overlay and overlay.get('wall') and overlay.get('destination'):
-                    goal = (data.get('docking', {}).get('charging_point') or {}).get('xy')
+                    station = data.get('docking', {}).get('stations', {}).get(str(overlay.get('id')), {})
+                    goal = station.get('goal')
                     overlay['destination'][:2] = goal or docking_points(None, overlay['wall'])[-1]
                 self.send(json.dumps(data).encode(), 'application/json')
             elif re.fullmatch(r'/localizar/[0-9]{8}-[0-9]{6}-[0-9a-f]{8}(?:-id-[0-9]{1,6})?', path):
@@ -565,6 +643,7 @@ def main():
                                 # Resume only with fresh scans. Time spent paused cannot establish voxel stability.
                                 with experiment.lock:
                                     experiment.pending.clear()
+                                    experiment.free_observations.clear()
                                     experiment.pose_samples.clear()
                                     experiment.tag_scans.clear()
                                     experiment.updated = experiment.latest_scan = experiment.pose = None
@@ -643,6 +722,19 @@ def main():
                 except ValueError as exc:
                     self.send(str(exc).encode(), 'text/plain; charset=utf-8', 409)
                 return
+            if self.path in ('/nearest-dock', '/goal-tag') and self.headers.get('X-Rover-Map') == 'navigate':
+                try:
+                    with nav.lock, live.lock:
+                        if (not nav.onboard or not nav.ready or tag_busy or restarting or error
+                                or live.collection != self.headers.get('X-Rover-Collection')):
+                            raise ValueError('Confira a coleta atual, a comunicação, o GUIDED e o armamento.')
+                        nav.onboard.available()
+                    result = json.loads(nav.onboard.remote_command(['mais-proxima', self.headers['X-Rover-Collection']]))
+                    self.send(f"Docking na Raspberry · mapa {result['map_id']} · estação {result['tag_id']}".encode(),
+                              'text/plain; charset=utf-8')
+                except (TypeError, ValueError, OSError) as exc:
+                    self.send(str(exc).encode(), 'text/plain; charset=utf-8', 409)
+                return
             if self.path in ('/reset', '/reset-fast-lio') and self.headers.get('X-Rover-Map') == self.path[1:]:
                 try:
                     with nav.lock:
@@ -705,7 +797,7 @@ def main():
                 except ValueError as exc:
                     self.send(str(exc).encode(), 'text/plain; charset=utf-8', 409)
                 return
-            if self.path in ('/goal', '/goal-tag', '/preview-tag', '/calibrate-tag', '/goal-auto', '/cancel') and self.headers.get('X-Rover-Map') == 'navigate' and args.navegar:
+            if self.path in ('/goal', '/preview-tag', '/calibrate-tag', '/goal-auto', '/cancel') and self.headers.get('X-Rover-Map') == 'navigate' and args.navegar:
                 measuring = False
                 try:
                     if self.path == '/cancel':
@@ -713,7 +805,7 @@ def main():
                         self.send(b'OK', 'text/plain')
                         return
                     collection = self.headers.get('X-Rover-Collection')
-                    tag_request = self.path in ('/preview-tag', '/goal-tag', '/calibrate-tag')
+                    tag_request = self.path in ('/preview-tag', '/calibrate-tag')
                     if not tag_request:
                         size = int(self.headers.get('Content-Length', 0))
                         if not 0 < size <= 256:
@@ -732,8 +824,6 @@ def main():
                             if tag_request:
                                 if nav.goal is not None:
                                     raise ValueError('Aguarde o término da navegação para medir a parede.')
-                                if self.path == '/goal-tag':
-                                    nav.onboard.available()
                                 measuring = tag_busy = True
                                 with live.lock:
                                     live.tag_overlay = None
@@ -762,27 +852,11 @@ def main():
                                 if self.path == '/calibrate-tag':
                                     live.dock_walls[tag['id']] = overlay['wall']
                                 live.tag_overlay = overlay
-                                if self.path == '/goal-tag':
-                                    expected = self.headers.get('X-Rover-Map-ID')
-                                    if expected is not None and map_id(expected) != tag['id']:
-                                        raise ValueError(f"AprilTag visível {tag['id']} difere do ID esperado {expected}")
-                                    if not nav.ready:
-                                        raise ValueError(nav.guided_wait or 'Aguarde GUIDED e armamento')
-                                    meta, _, _ = nav.onboard.prepare(live, goal, collection, reference_only=True)
-                                    meta.update(map_id=tag['id'], tag_id=tag['id'], wall=overlay['wall'])
-                            if self.path != '/goal-tag':
-                                self.send(f"AprilTag {tag['id']} · parede medida. Para cadastrar, salve o mapa com esse ID.".encode(),
-                                          'text/plain; charset=utf-8')
-                                return
-                            result = nav.onboard.use_saved(meta)
-                            with live.lock:
-                                order = nav.onboard.view()
-                                if live.tag_overlay is overlay and order.get('id') == meta['id']:
-                                    overlay['destination'][:2] = order['goal']
+                            self.send(f"AprilTag {tag['id']} · parede medida. Salve a estação no mapa.".encode(),
+                                      'text/plain; charset=utf-8')
+                            return
                         else:
                             result = nav.onboard.deliver(meta, points, track, save_map)
-                        if tag_request:
-                            result = f"AprilTag {tag['id']} · destino X {goal[0]:.2f}, Y {goal[1]:.2f} m. " + result
                     self.send(result.encode(), 'text/plain; charset=utf-8')
                 except (ValueError, TypeError, OSError) as exc:
                     self.send(str(exc).encode(), 'text/plain; charset=utf-8', 409)
@@ -794,6 +868,9 @@ def main():
             if self.path != '/save' or self.headers.get('X-Rover-Map') not in ('save', 'save-recharge'):
                 self.send_error(400)
                 return
+            if not save_lock.acquire(blocking=False):
+                self.send('Salvamento em andamento.'.encode(), 'text/plain; charset=utf-8', 409)
+                return
             try:
                 key = map_id(self.headers.get('X-Rover-Map-ID'))
                 collection = self.headers.get('X-Rover-Collection')
@@ -803,32 +880,38 @@ def main():
                 body = json.loads(self.rfile.read(size)) if size else {}
                 if not isinstance(body, dict):
                     raise ValueError('Informe o ponto de recarga em X,Y.')
+                tag = map_id(body.get('tag_id', key))
                 if args.navegar:
                     with nav.lock, live.lock:
                         if tag_busy or restarting or error or live.capture_frames is not None or not live.pose:
                             raise ValueError('Aguarde uma coleta estável')
-                        charging = nav.charging_point(key, collection, body.get('xy'), body.get('gps'))
+                        charging = nav.charging_point(tag, collection, body.get('xy'), body.get('gps'))
                         meta, points, track = nav.onboard.prepare(live, charging['xy'], collection, key=key)
                         meta['motion_filter'] = track['motion_filter'] = live is experiment
-                        meta['charging_point'] = charging
+                        meta.update(charging_point=charging, tag_id=tag, wall=live.dock_wall(tag))
                         overlay = live.tag_overlay
-                        if overlay and overlay['id'] == key and overlay['collection'] == collection:
+                        if overlay and overlay['id'] == tag and overlay['collection'] == collection:
                             track['tag_overlay'] = overlay
                             if meta['wall'] is None and overlay.get('depth') == 'parede':
                                 meta['wall'] = overlay['wall']
+                        stations = meta['stations'] = live.stations_with_destination(key, tag, charging, meta.get('wall'))
                     result = nav.onboard.deliver(meta, points, track, save_map, archive_only=True)
+                    with live.lock:
+                        if live.collection == collection:
+                            live.stations, live.station_map_id = stations, key
                     if charging['gps']['source'] == 'unavailable':
                         result += ' Sem posição GPS no salvamento.'
                     self.send(result.encode(), 'text/plain; charset=utf-8')
                     return
                 with nav.lock, live.lock:
-                    charging = nav.charging_point(key, collection, body.get('xy'), body.get('gps'))
-                    wall = live.dock_wall(key)
+                    charging = nav.charging_point(tag, collection, body.get('xy'), body.get('gps'))
+                    wall = live.dock_wall(tag)
                     overlay = live.tag_overlay
-                    if wall is None and overlay and overlay.get('id') == key and overlay.get('collection') == collection:
+                    if wall is None and overlay and overlay.get('id') == tag and overlay.get('collection') == collection:
                         wall = overlay.get('wall')
+                    stations = live.stations_with_destination(key, tag, charging, wall)
                     track = dict(map_id=key, motion_filter=live is experiment, radius=args.raio, exclusion=live.exclusion, mounting=args.montagem,
-                                 docking=dict(goal=charging['xy'], charging_point=charging, wall=wall,
+                                 docking=dict(stations=stations, tag_id=tag, goal=charging['xy'], charging_point=charging, wall=wall,
                                               approach_points=docking_points(charging['xy'], wall)),
                                  pose=live.pose, pose_stamp=live.pose_stamp, collection=live.collection,
                                  yaw=live.yaw_offset, origin=live.lidar_origin.tolist(), trail=list(live.trail))
@@ -841,19 +924,27 @@ def main():
                 except OSError:
                     (folder/(name+'.ply')).unlink()
                     raise
+                with live.lock:
+                    if live.collection == collection:
+                        live.stations, live.station_map_id = stations, key
                 result = f'Mapa {key} salvo no PC ({name}.ply).'
                 if charging['gps']['source'] == 'unavailable':
                     result += ' Sem posição GPS no salvamento.'
                 self.send(result.encode(), 'text/plain; charset=utf-8')
             except (OSError, ValueError) as exc:
                 self.send(str(exc).encode(), 'text/plain; charset=utf-8', 409)
+            finally:
+                save_lock.release()
 
     server = ThreadingHTTPServer(('127.0.0.1', args.porta), Handler)
     nav = Navigation(live,args)
-    nav.mapping_enabled = live is experiment
     from envio_xy import RemoteOrders
     remote = None if args.offline else nav.onboard or RemoteOrders(os.environ['ROVER_REMOTE'])
     selection = MapSelection(folder, remote)
+    if live.reference.get('name'):
+        with selection.condition:
+            selection.current.update(name=live.reference['name'], live=True,
+                                     message='Referência retomada na coleta ao vivo.')
     stop = threading.Event()
 
     @contextmanager

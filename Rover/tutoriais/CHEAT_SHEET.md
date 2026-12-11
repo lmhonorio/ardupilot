@@ -2,7 +2,7 @@
 
 ROS 2 Jazzy • Gazebo Harmonic • Raspberry Pi 5 • MID360 físico
 
-Revisão: 03/12/2026. Execute no PC em `~/ardupilot/Rover`, salvo indicação
+Revisão de 11/12/2026. Execute no PC em `~/ardupilot/Rover`, salvo indicação
 “na Raspberry” ou “no MAVProxy”. Cada serviço contínuo ocupa um terminal.
 Este guia reúne os comandos dos componentes atuais; opções completas e
 resultados dos ensaios ficam nos tutoriais de cada componente.
@@ -37,7 +37,7 @@ source ros2/setup.bash
 - Domínio 22: teste independente FAST-LIO processado no PC.
 - Domínio 23: visualizar no PC o FAST-LIO independente da Pi.
 - Celular Samsung (MJPEG): [http://192.168.1.161:8080/stream.mjpg](http://192.168.1.161:8080/stream.mjpg).
-- SSH da Pi: `rover@Rover-1.local`. MID360 na Ethernet: `192.168.1.121`.
+- Raspberry no Wi-Fi em `192.168.1.93` (SSH por `rover@Rover-1.local`). Lista de IPs na página 13.
 - MAVProxy: QGC 14550; docking/manager 14551; MAVROS 14555;
   FAST-LIO/Lua 14556; obstáculos 14557; companion remoto 14600.
 
@@ -808,44 +808,49 @@ Ajuda dos lançadores: `./ros2/service.sh help`,
 <!-- pagebreak -->
 # 13 · Rede do rover e acessos rápidos
 
-## Vídeo do Samsung
+## Lista de IPs do rover · rede Rover_docker_1
 
-- Na rede Wi-Fi Rover_docker_1, abra o MJPEG direto no navegador: [http://192.168.1.161:8080/stream.mjpg](http://192.168.1.161:8080/stream.mjpg). Deixe o servidor HTTP do aplicativo disponível. O RTSP e os leitores AprilTag ligam e liberam a transmissão automaticamente. Para abrir diretamente no navegador, use os comandos abaixo em um terminal do PC. Feche a aba antes de desligar e confira se há zero clientes.
-- No QGroundControl, com o conversor RTSP em execução no PC, use `rtsp://127.0.0.1:9001/samsung`. Em outro computador da mesma rede, use `rtsp://192.168.1.186:9001/samsung`.
+- `192.168.1.93` — Raspberry do rover, Wi-Fi (wlan0, DHCP). SSH confirmado em 11/12/2026. Nome na rede: `Rover-1.local`.
+- `192.168.1.1` — roteador e gateway Wi-Fi da Raspberry.
+- `192.168.1.186` — PC de operação no Wi-Fi. Recebe MAVLink e hospeda o broker MQTT e o conversor de vídeo.
+- `192.168.1.161` — câmera Samsung no rover. Imagem MJPEG em [http://192.168.1.161:8080/stream.mjpg](http://192.168.1.161:8080/stream.mjpg).
+- `192.168.1.5` — câmera fixa da estação de recarga. Imagem para evidências em [http://192.168.1.5/docker](http://192.168.1.5/docker).
+- `192.168.1.50/32` — Ethernet da Raspberry (eth0), no cabo direto ao LiDAR.
+- `192.168.1.121` — MID360 no cabo. A Raspberry tem uma rota exclusiva para esse IP pela eth0.
+- `127.0.0.1` — acesso local no PC. Abra o mapScan em [http://127.0.0.1:8765](http://127.0.0.1:8765).
+
+O PC também estava em `192.168.0.105` na Ethernet de bancada em 11/12/2026. A conexão testada com o rover saiu pelo Wi-Fi, em `192.168.1.186`.
+
+## Testar a Raspberry a partir do PC
+
+Em qualquer diretório do PC conectado ao Wi-Fi do rover, confira o IP atribuído por DHCP e teste o SSH. O último comando mostra por qual interface a Pi chega ao MID360.
 
 ```bash
-cd ~/ardupilot/Rover
-CAM=$(python3 rede/rede_rover.py camera)
-API=${CAM%/*}/mjpeg
-curl -fsS -X POST "$API/on"
-curl -fsS "$API/status"
-# Após fechar a aba, com clients igual a 0:
-curl -fsS -X POST "$API/off"
+getent ahostsv4 Rover-1.local
+ping -c 3 192.168.1.93
+ssh rover@Rover-1.local 'hostname; ip -br -4 addr show wlan0'
+ssh rover@Rover-1.local 'ip route get 192.168.1.121'
 ```
 
-## Endereços, portas e funções
+## QGroundControl, vídeo e MQTT
 
-- Roteador: `192.168.1.1`. PC de operação: `192.168.1.186`. Raspberry por SSH: `ssh rover@Rover-1.local`. Último IP Wi-Fi registrado no perfil da Pi: `192.168.1.93` (DHCP).
-- MID360: `192.168.1.121` no cabo da Pi. Ethernet da Raspberry: `192.168.1.50/32`, com rota exclusiva para o LiDAR. O celular chega à Pi pelo Wi-Fi.
-- QGroundControl / MAVLink: escuta UDP local `14550`. Para conexão manual, use como destino o IP Wi-Fi atual da Pi, porta UDP `14558`.
-- Mapa web: [http://127.0.0.1:8765](http://127.0.0.1:8765) no navegador do PC que executa o aplicativo.
-- MQTT: broker no PC em `192.168.1.186:1883` (TCP). Para observar os tópicos da rede, com o cliente Mosquitto instalado, execute no PC: `mosquitto_sub -h 192.168.1.186 -p 1883 -t '#' -v`.
+- MAVLink no QGroundControl do PC usa porta local UDP `14550` e destino `192.168.1.93:14558` na Raspberry.
+- No QGroundControl, use Start video capture para ligar o Samsung e Stop video capture para desligá-lo. Com o conversor ativo, abra `rtsp://127.0.0.1:9001/samsung` no PC ou `rtsp://192.168.1.186:9001/samsung` em outro computador na rede.
+- Para acompanhar o MQTT no terminal do PC, use `mosquitto_sub -h 192.168.1.186 -p 1883 -t '#' -v`.
 
-## Consultar após mudar de rede
+## Consultar o perfil e abrir a visualização
 
-No PC, em um terminal com o projeto instalado, consulte o perfil e o endereço atribuído à Pi. A última linha exige SSH por chave e conexão à mesma LAN.
+No PC, consulte os endereços configurados. Para conferir o estado do vídeo, mantenha o servidor HTTP do Samsung ligado.
 
 ```bash
 cd ~/ardupilot/Rover
-python3 rede/rede_rover.py camera
 python3 rede/rede_rover.py lidar
 python3 rede/rede_rover.py ssh
-ssh "$(python3 rede/rede_rover.py ssh)" 'ip -br -4 addr show wlan0'
+CAM=$(python3 rede/rede_rover.py camera)
+curl -fsS "${CAM%/*}/mjpeg/status"
 ```
 
-## Abrir a visualização no PC
-
-Em `~/ardupilot/Rover`, com o MID360 e o FAST-LIO ativos na Pi, escolha uma visualização. Cada comando ocupa um terminal.
+Na mesma pasta, com o MID360 e o FAST-LIO ativos na Pi, abra o mapScan ou o RViz. Cada comando ocupa um terminal.
 
 ```bash
 ./mid360/mapa_web/iniciar.sh

@@ -122,7 +122,11 @@ que o celular esteja publicando.
 
 ## Samsung MJPEG no QGroundControl (sem ROS)
 
-Ao abrir `/samsung`, o MediaMTX solicita o MJPEG do celular por HTTP e inicia o FFmpeg. Vários leitores RTSP compartilham uma captura. Ao fechar o último leitor, o conversor encerra após dois segundos, consulta os clientes no celular e pede para desligar quando a câmera fica livre. A Pi pode continuar usando o MJPEG durante esse intervalo.
+A Raspberry recebe os comandos MAVLink no componente de câmera 100 do sistema do rover. Ao executar **Start video capture** (2500), ela verifica o estado do Samsung e envia `POST /mjpeg/on` se necessário. **Stop video capture** (2501) desliga a transmissão, inclusive com leitores conectados. O ACK informa falha se o celular não confirmar o estado. Abrir o QGroundControl, assinar a imagem no ROS, procurar um AprilTag e carregar um plano de missão apenas preparam os consumidores. A captura começa quando o comando é executado. [Protocolo de câmera MAVLink](https://mavlink.io/en/services/camera.html)
+
+Para usar em uma missão do QGroundControl, coloque **Start video capture** antes da etapa que precisa de imagem e **Stop video capture** depois dela. Use o stream 0 (todos) ou 1. Para a Cube emitir esses comandos durante a missão, configure a câmera primária com `CAM1_TYPE=6` (MAVLinkCamV2), reinicie a Cube desarmada e aguarde a descoberta da câmera antes de iniciar a missão. O botão de gravação local do player pode gravar no PC sem enviar um comando MAVLink à câmera.
+
+O conversor atende os leitores de `/samsung` consultando `GET /mjpeg/status`. A ausência de vídeo antes do START é esperada. Fechar o player não desliga a câmera enquanto a missão precisa dela.
 
 No QGroundControl deste PC, configure Settings → Video (ou General → Video):
 
@@ -144,8 +148,22 @@ cd ~/ardupilot/Rover
 ./rtsp/control.sh down
 ```
 
-Edite `rtsp/samsung.env` para alterar endereço, resolução ou taxa de saída. Aplique com `./rtsp/control.sh up`. Para liberar apenas a câmera, desconecte o vídeo no QGroundControl ou feche o visualizador.
+Edite `rtsp/samsung.env` para alterar endereço, resolução ou taxa de saída. Aplique com `./rtsp/control.sh up`. Para desligar a transmissão, execute **Stop video capture**.
 
 Validado em 18/11/2026: ffprobe confirmou H.264, 640 × 640, 10 fps no endereço
 RTSP. O teste de recepção pelo PC é separado da configuração da interface do
 QGroundControl; a interface precisa receber a URL acima.
+
+
+Para conferir o último comando recebido, na Raspberry:
+
+```bash
+cd ~/rover_apriltag/telemetria
+docker compose logs --tail=30 -f camera-mavlink
+```
+
+Para consultar o estado real do Samsung no PC sem ligar a câmera:
+
+```bash
+curl --noproxy '*' --max-time 3 http://192.168.1.161:8080/mjpeg/status
+```

@@ -2,52 +2,25 @@
 import contextlib
 import math
 import os
-import threading
 import time
 
 import numpy as np
-import rclpy
 from message_filters import Subscriber, TimeSynchronizer
 from nav_msgs.msg import Odometry
 from mavros_msgs.msg import StatusText
-from rclpy.context import Context
-from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import PointCloud2
+from std_msgs.msg import Bool
 
 from common.ros_cloud import cloud_xyz
 from docking_apriltag.entrar import Controle, stamp
+from dominio_ros import domain
 from filtro_movimento import FiltroMovimento
-from localizacao_xy import Localizacao, ParadaXY, Percurso, SaidaDock, dock_cost, load_p2_calibration
+from localizacao_xy import (DOCK_ARRIVAL_M, Localizacao, ParadaXY, Percurso, SaidaDock,
+                            dock_cost, dock_stop_requested, load_p2_calibration)
 from ordem_xy import ROOT
+from recuperacao_dock import StableFix, wait_fix
 from servidor import Map
-
-
-@contextlib.contextmanager
-def domain(name, number):
-    ctx = Context()
-    rclpy.init(context=ctx, domain_id=number)
-    node = rclpy.create_node(name, context=ctx)
-    executor = SingleThreadedExecutor(context=ctx)
-    executor.add_node(node)
-    stop = threading.Event()
-    def spin():
-        try:
-            while not stop.is_set() and ctx.ok():
-                executor.spin_once(timeout_sec=.2)
-        except ExternalShutdownException:
-            pass
-    thread = threading.Thread(target=spin, daemon=True)
-    thread.start()
-    try:
-        yield node
-    finally:
-        stop.set()
-        executor.wake()
-        thread.join()
-        executor.shutdown()
-        node.destroy_node()
-        ctx.try_shutdown()
 
 
 class DockTelemetry:
@@ -78,7 +51,8 @@ class DockTelemetry:
 
 def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
     registration = Localizacao(reference)
-    motion = None if passive else FiltroMovimento(meta['goal'])
+    motion = None
+    filter_until = -math.inf
     geometry = Map(meta['yaw'], meta['sign'] == -1, meta['origin'])
     initial_pose = resume['raw'] if resume else meta['pose']
     exiting = meta.get('kind') == 'saida'
@@ -91,6 +65,8 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
         calibration = load_p2_calibration(ROOT / 'giro_p2.json') if docking else None
         approach = Percurso(meta['goal'], meta['wall'] if meta.get('wall_center') is not None else None,
                             p2_calibration=calibration)
+    if docking and approach.heading is None:
+        raise ValueError('Entrada exige um eixo da estação cadastrado')
     flip = np.array([1, meta['sign'], meta['sign']], dtype=np.float32)
     latest = None
     def pair(scan, odom):
@@ -98,7 +74,8 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
         if scan.header.frame_id == 'camera_init':
             pose = geometry.lidar_pose(odom)
             if pose is not None:
-                latest = stamp(odom), pose, scan
+                q = odom.pose.pose.orientation
+                latest = stamp(odom), pose, scan, (q.x, q.y, q.z, q.w)
 
     with contextlib.ExitStack() as stack:
         lidar = stack.enter_context(domain('localizar_docking_xy', 21))
@@ -106,21 +83,45 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
         odometry = Subscriber(lidar, Odometry, '/lio_pi/odometry', qos_profile=qos_profile_sensor_data)
         sync = TimeSynchronizer([cloud, odometry], 12)
         sync.registerCallback(pair)
-        hold_since = awaiting_lidar_since = None
-        hold_check = ParadaXY(docking=docking)
-        measured_arrival = ParadaXY(docking=docking)
-        ctl = mission = telemetry = None
+        hold_since = hold_start_monotonic = awaiting_lidar_since = None
+        hold_check = ParadaXY()
+        measured_arrival = ParadaXY()
+        stopped_observations = StableFix()
+        terminal_result = None
+        ctl = mission = telemetry = source = None
+        waiting_for_source = None
         if not passive:
             node = stack.enter_context(domain('controlar_docking_xy', int(os.getenv('ROS_DOMAIN_ID', 20))))
             from home_xy import HomeDestino
             home = None if exiting else HomeDestino(node, meta)
             ctl = Controle(node)
 
-            def send_velocity(v, w):
-                ctl.velocity(v, w)
-                motion.sent(time.time(), v, w)
+            def select_filter(message):
+                nonlocal filter_until
+                # mapScan renews the operator's selection every 0.5 s.
+                filter_until = time.monotonic() + 2. if message.data else -math.inf
 
-            if docking:
+            node.create_subscription(Bool, '/mapscan/motion_filter_enabled', select_filter, 1)
+
+            if docking and os.getenv('LIO_DOCK_GATE') == '1':
+                from externalnav_dock import DockSource
+                source = DockSource(node)
+
+            def send_velocity(v, w):
+                nonlocal waiting_for_source
+                if source is not None and ctl.phase == 'controle':
+                    if source.ready():
+                        waiting_for_source = None
+                    else:
+                        v = w = 0.
+                        if waiting_for_source is None:
+                            waiting_for_source = time.monotonic()
+                            update(message='Aguardando confirmação ExternalNav da Cube', externalnav_ready=False)
+                ctl.velocity(v, w)
+                if motion is not None:
+                    motion.sent(time.time(), v, w)
+
+            if docking and approach.heading is not None:
                 telemetry = DockTelemetry(node)
             def finish(exc_type, exc, traceback):
                 try:
@@ -139,22 +140,126 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
         previous_stamp = last_good = last_report = 0.
         previous_raw = None
         started_exit = False
-        best_angle = best_distance = math.inf
+        best_angle = best_distance = best_lateral = math.inf
         last_progress = started
         v = w = 0.
         matches = 0
         reason = 'Aguardando nuvem e odometria simultâneas'
-        while time.monotonic() - started < 600:
+        last_position = None
+        first_failure = None
+        resumes = 0
+        final_retried = False
+
+        def dock_needs_hold(pose):
+            remaining = float((approach.arrival.goal - pose[:2]) @ approach.arrival.axis)
+            return dock_stop_requested(math.dist(approach.arrival.goal, pose[:2]), remaining)
+
+        def recover(cause):
+            nonlocal previous_raw, previous_stamp, last_position, last_good, last_progress
+            nonlocal motion, matches, v, w, hold_since, hold_start_monotonic, terminal_result, awaiting_lidar_since, first_failure
+            nonlocal best_angle, best_distance, best_lateral, resumes, approach
+            anchor = last_position if last_position is not None else initial_pose
+            final_leg = approach.index == len(approach.points)-1
+            def authorize():
+                with ctl.lock:
+                    ctl.check()
+                    if ctl.phase != 'hold_do_executor' or ctl.state.mode != 'HOLD' or cancelled():
+                        raise ValueError('Recuperação cancelada pelo operador')
+                    if ctl.node.count_publishers('/mavros/setpoint_raw/local') > 1:
+                        raise ValueError('Outro controlador assumiu a saída')
+                if mission:
+                    plan = mission.refresh()
+                    if plan is not None and not matches_handoff(plan, meta):
+                        raise ValueError('Missão mudou durante a recuperação')
+                    return plan is not None
+                return True
+            motion = None
+            update(recovering=True, stage='recuperando localização em HOLD', recovery_reason=cause,
+                   motion_filter_active=False, model_weight=0., model_innovation_m=None,
+                   message=cause, speed_command_m_s=0., yaw_rate_command_rad_s=0.)
+            print(f'Docking em recuperação: {cause}', flush=True)
+            if hold_since is None:
+                ctl.hold_for_recovery()
+            while True:
+                ts, raw, pose, residual, source, arrived = wait_fix(
+                    ctl, meta, registration, lambda:latest, anchor, authorize, update, dock_needs_hold)
+                if not authorize() and not arrived:
+                    update(message='Aguardando confirmação do item de missão')
+                    continue
+                distance = math.dist(meta['goal'], pose[:2])
+                if arrived:
+                    heading = 0. if approach.heading is None else math.remainder(approach.heading-pose[3], math.tau)
+                    degrees = math.degrees(heading)
+                    hold_since = time.time()
+                    result = dict(pose=pose, registered_pose=pose, fast_lio_pose=raw, residual=residual,
+                                  distance=distance, leg_distance=distance, xy_error_cm=100*distance,
+                                  heading_error_deg=degrees, dock_cost=dock_cost(distance,degrees),
+                                  motion_filter_active=False, model_weight=0., model_innovation_m=None,
+                                  speed_command_m_s=0., yaw_rate_command_rad_s=0., recovering=False,
+                                  leg_index=len(approach.points)-1, recovery_source=source)
+                    if telemetry:
+                        telemetry.measure(result)
+                    # The Cube is already in our HOLD. Use the same passive
+                    # measurement phase as a normal stop, without requesting GUIDED.
+                    hold_start_monotonic = time.monotonic()
+                    with ctl.lock:
+                        ctl.measuring_final_stop = True
+                    terminal_result = result
+                    update(**dict(result, checking_final_hold=True, hold_confirmed=True,
+                                  stage='medindo parada em HOLD', message='HOLD confirmado pela Cube. Medindo a posição final.'))
+                    return None
+                resumes += 1
+                update(resume_count=resumes, recovery_source=source, message='Posição confirmada. Retomando GUIDED.')
+                if not authorize():
+                    resumes -= 1
+                    update(resume_count=resumes)
+                    continue
+                ctl.request_guided(expected_mode='HOLD')
+                previous_raw, previous_stamp, last_position = raw, ts, pose
+                # Discard speed, pivot and arrival histories from before braking.
+                approach = Percurso(meta['goal'], meta.get('wall') if meta.get('wall_center') is not None else None,
+                                    p2_calibration=calibration)
+                if final_leg:
+                    approach.index = len(approach.points)-1
+                    approach.choose_start = False
+                measured_arrival.reset()
+                hold_check.reset()
+                hold_since = awaiting_lidar_since = first_failure = None
+                last_good = last_progress = time.monotonic()
+                best_angle = best_distance = best_lateral = math.inf
+                matches = 0
+                v = w = 0.
+                update(recovering=False, checking_final_hold=False, stage=approach.stage, message='Docking retomado por '+source)
+                return None
+
+        while (docking and not passive) or time.monotonic() - started < 600:
             if cancelled():
                 raise ValueError('Cancelado pelo operador')
             now = time.monotonic()
+            if waiting_for_source is not None and now-waiting_for_source > 7. and ctl.phase == 'controle':
+                ctl.velocity(0., 0.)
+                waiting_for_source = None
+                completed = recover('Cube sem confirmação de ExternalNav para docking')
+                if completed: return completed
+                continue
+            if motion is not None and (now >= filter_until or hold_since is not None):
+                motion = None
+                v = w = 0.
+                matches = 0
+                update(motion_filter_active=False, model_weight=0., model_innovation_m=None)
             if hold_since is not None:
                 with ctl.lock:
+                    if docking:
+                        ctl.check()
                     state = ctl.state
                     if (not state.connected or state.mode != 'HOLD' or
                             not -.05 <= time.time()-stamp(state) < 2.5):
                         raise ValueError('Cube deixou de confirmar HOLD durante a medição final')
-                if now-hold_start_monotonic > 6:
+                if docking and now-hold_start_monotonic > 8.:
+                    update(checking_final_hold=False, hold_confirmed=True, final_pose_stable=False,
+                           stage='parada sem confirmação do FAST-LIO')
+                    raise ValueError('HOLD confirmado, mas o FAST-LIO não confirmou repouso dentro de 5 cm do destino')
+                if not docking and now-hold_start_monotonic > 6:
                     raise ValueError('Parada final instável em HOLD. Confira o erro X,Y e o rumo no mapa.')
             elif ctl is not None:
                 if now-started < 4 and (ctl.state is None or not ctl.pub.get_subscription_count()):
@@ -181,7 +286,7 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                         raise ValueError('Outro controlador está publicando velocidades')
             sample = latest
             if sample and sample[0] != previous_stamp:
-                ts, raw, scan = sample
+                ts, raw, scan, _ = sample
                 if ts < previous_stamp:
                     raise ValueError('Relógio do FAST-LIO reiniciado')
                 if previous_stamp and ts-previous_stamp > .55:
@@ -208,7 +313,10 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                         raise ValueError('Registro atrasado')
                     # HOLD and passive checks report the independent sensor measurement.
                     pose = measured
-                    if motion is not None and hold_since is None:
+                    use_filter = hold_since is None and time.monotonic() < filter_until and not docking
+                    if use_filter:
+                        if motion is None:
+                            motion = FiltroMovimento(meta['goal'])
                         try:
                             pose = motion.observe(ts, measured)
                         except ValueError:
@@ -216,35 +324,43 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                             raise
                 except ValueError as exc:
                     hold_check.reset()
+                    stopped_observations = StableFix()
                     measured_arrival.reset()
                     approach.arrival.settling.reset()
                     if docking:
                         approach.p2_pivot.reset()
-                        approach.arrival.final_pivot.reset()
                     reason = str(exc)
+                    first_failure = first_failure or reason
                     matches = 0
                     v = w = 0.
                 else:
                     previous_raw = raw
+                    last_position = measured
+                    first_failure = None
                     matches += 1
                     last_good = time.monotonic()
                     result = dict(pose=pose, distance=math.dist(pose[:2], meta['goal']),
-                                  approach_points=approach.points, residual=residual)
-                    if motion is not None:
-                        result.update(fast_lio_pose=raw, registered_pose=measured,
-                                      model_weight=motion.model_weight if hold_since is None else 0.,
-                                      model_innovation_m=motion.innovation_m)
+                                  approach_points=approach.points, residual=residual,
+                                  fast_lio_pose=raw, registered_pose=measured,
+                                  motion_filter_active=use_filter,
+                                  model_weight=motion.model_weight if use_filter else 0.,
+                                  model_innovation_m=motion.innovation_m if use_filter else None)
                     yaw_error = 0.
                     if approach.heading is not None:
                         yaw_error = math.remainder(approach.heading-pose[3], 2*math.pi)
                         result.update(axis_heading_deg=math.degrees(approach.heading),
                                       heading_error_deg=math.degrees(yaw_error))
-                    if docking and matches >= 3:
+                    if docking and approach.heading is not None and matches >= 3:
                         delta = approach.arrival.goal - pose[:2]
                         axis = approach.arrival.axis
                         projection = np.clip(delta @ axis, 0., math.dist(approach.points[0], approach.points[-1]))
+                        result['cross_track_m'] = float(axis[1]*delta[0] - axis[0]*delta[1])
+                        result['along_from_p2_m'] = float((pose[:2]-np.asarray(approach.points[0])) @ axis)
                         result['segment_error_cm'] = 100. * float(np.linalg.norm(delta - projection*axis))
-                        result.update(xy_error_cm=100. * result['distance'],
+                        result['target_bearing_error_deg'] = (math.degrees(math.remainder(
+                            math.atan2(delta[1], delta[0])-pose[3], math.tau))
+                            if result['distance'] > 1e-6 else None)
+                        result.update(arrival_tolerance_m=DOCK_ARRIVAL_M, xy_error_cm=100. * result['distance'],
                                       dock_cost=dock_cost(result['distance'], result['heading_error_deg']))
                         if approach.p2_heading_error_deg is not None:
                             result['p2_heading_error_deg'] = approach.p2_heading_error_deg
@@ -253,11 +369,30 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                     if hold_since is not None:
                         # Ignore scans acquired before the Cube acknowledged HOLD.
                         if ts > hold_since and matches >= 3:
-                            result.update(stage=approach.stage, leg_index=approach.index,
+                            result.update(stage='medindo parada em HOLD' if docking else approach.stage,
+                                          leg_index=approach.index,
                                           leg_distance=result['distance'], speed_command_m_s=0.,
                                           yaw_rate_command_rad_s=0.)
                             update(**result)
-                            if hold_check.observe(pose[:2], result['distance'], ts, yaw_error):
+                            if docking:
+                                inside = result['distance'] <= DOCK_ARRIVAL_M
+                                if inside != (terminal_result['distance'] <= DOCK_ARRIVAL_M):
+                                    stopped_observations = StableFix()
+                                terminal_result = result
+                                if stopped_observations.observe(ts, raw, measured):
+                                    if inside:
+                                        return dict(result, stage='parada final em HOLD', hold_confirmed=True,
+                                                    final_pose_stable=True, recovering=False, checking_final_hold=False,
+                                                    arrival_tolerance_m=DOCK_ARRIVAL_M,
+                                                    message='HOLD e repouso até 5 cm do destino confirmados pelo FAST-LIO')
+                                    if final_retried or dock_needs_hold(measured):
+                                        update(**dict(result, hold_confirmed=True, final_pose_stable=True,
+                                                      checking_final_hold=False, stage='parada fora do destino'))
+                                        raise ValueError(f"HOLD fora do raio de 5 cm: erro X,Y {result['xy_error_cm']:.1f} cm")
+                                    final_retried = True
+                                    stopped_observations = StableFix()
+                                    recover('Parada antes do destino. Revalidando a posição para a aproximação final.')
+                            elif hold_check.observe(pose[:2], result['distance'], ts, yaw_error):
                                 message = ('Saída em ré concluída 1 m além de P2' if exiting else
                                            'Parada confirmada no destino do MID360')
                                 return dict(result, message=message)
@@ -281,20 +416,34 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                         if ctl is not None and ctl.phase == 'controle':
                             send_velocity(0., 0.)
                         continue
+                    brake_now = docking and dock_needs_hold(measured)
+                    if source is not None and not brake_now and not source.ready():
+                        send_velocity(0., 0.)
+                        v = w = 0.
+                        continue
+                    if source is not None and not brake_now:
+                        source.publish_fix(ts)
+                        result['externalnav_ready'] = True
                     started_exit = exiting
                     previous_stage = approach.stage
-                    try:
-                        if docking:
-                            # Map registration fixes absolute heading. Odometry measures the
-                            # actual rotation without scan-to-map alignment jitter.
-                            v, w, distance, done = approach.step(pose, ts, motion_yaw=raw[3])
-                        else:
-                            v, w, distance, done = approach.step(pose, ts)
-                    except ValueError:
-                        update(**result, stage=approach.stage, leg_index=approach.index,
-                               leg_distance=math.dist(pose[:2], approach.points[approach.index]),
-                               speed_command_m_s=0., yaw_rate_command_rad_s=0.)
-                        raise
+                    if docking:
+                        v, w, distance, done = approach.step(pose, ts, motion_yaw=raw[3])
+                        if brake_now or done:
+                            # Cut both outputs before telemetry or any more navigation work.
+                            ctl.hold_for_recovery(final_measurement=True)
+                            hold_since = time.time()
+                            hold_start_monotonic = time.monotonic()
+                            waiting_for_source = None
+                            v = w = 0.
+                            terminal_result = dict(result, stage='medindo parada em HOLD',
+                                                   leg_index=len(approach.points)-1, leg_distance=result['distance'],
+                                                   speed_command_m_s=0., yaw_rate_command_rad_s=0.,
+                                                   checking_final_hold=True, hold_confirmed=True,
+                                                   message='HOLD confirmado pela Cube. Medindo a posição final.')
+                            update(**terminal_result)
+                            continue
+                    else:
+                        v, w, distance, done = approach.step(pose, ts)
                     with ctl.lock:
                         ctl.check()
                         if home is not None:
@@ -302,7 +451,7 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                     result.update(stage=approach.stage, leg_index=approach.index, leg_distance=distance,
                                   speed_command_m_s=v, yaw_rate_command_rad_s=w)
                     if previous_stage != approach.stage:
-                        best_angle = best_distance = math.inf
+                        best_angle = best_distance = best_lateral = math.inf
                         last_progress = last_good
                     final_leg = approach.index == len(approach.points)-1
                     angle = approach.steering_error if docking else None
@@ -312,35 +461,40 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                         best_angle, last_progress = abs(angle), last_good
                     if distance < best_distance - (.004 if final_leg else .02):
                         best_distance, last_progress = distance, last_good
+                    if docking and final_leg and 'cross_track_m' in result:
+                        lateral = abs(result['cross_track_m'])
+                        if lateral < best_lateral - .005:
+                            best_lateral, last_progress = lateral, last_good
                     if not done and last_good - last_progress > 30:
                         update(**result)
                         raise ValueError('Sem aproximação mensurável ao destino por 30 s')
-                    # Require a full stable window on the actual LiDAR/map measurement.
-                    # Commands alone cannot certify arrival if the wheels have slipped.
-                    measured_distance = math.dist(measured[:2], meta['goal'])
-                    measured_yaw = (math.remainder(approach.heading-measured[3], math.tau)
-                                    if approach.heading is not None else 0.)
-                    confirmed = False
-                    if (final_leg and measured_distance <= measured_arrival.radius and
-                            abs(measured_yaw) <= measured_arrival.yaw_tolerance):
-                        confirmed = measured_arrival.observe(measured[:2], measured_distance, ts, measured_yaw)
-                    else:
-                        measured_arrival.reset()
-                    if done and not confirmed:
-                        if awaiting_lidar_since is None:
-                            awaiting_lidar_since = last_good
-                    else:
-                        awaiting_lidar_since = None
-                    if awaiting_lidar_since is not None and last_good-awaiting_lidar_since > 5.:
-                        update(**result)
-                        raise ValueError('Chegada estimada sem confirmação estável do LiDAR')
-                    if done and confirmed and matches >= 3:
-                        update(**result, checking_final_hold=True)
-                        send_velocity(0., 0.)
-                        ctl.finish(require_hold=True)
-                        hold_since = time.time()
-                        hold_start_monotonic = time.monotonic()
-                        continue
+                    if not docking:
+                        # Require a full stable window on the actual LiDAR/map measurement.
+                        # Commands alone cannot certify arrival if the wheels have slipped.
+                        measured_distance = math.dist(measured[:2], meta['goal'])
+                        measured_yaw = (math.remainder(approach.heading-measured[3], math.tau)
+                                        if approach.heading is not None else 0.)
+                        confirmed = False
+                        if (final_leg and measured_distance <= measured_arrival.radius and
+                                abs(measured_yaw) <= measured_arrival.yaw_tolerance):
+                            confirmed = measured_arrival.observe(measured[:2], measured_distance, ts, measured_yaw)
+                        else:
+                            measured_arrival.reset()
+                        if done and not confirmed:
+                            if awaiting_lidar_since is None:
+                                awaiting_lidar_since = last_good
+                        else:
+                            awaiting_lidar_since = None
+                        if awaiting_lidar_since is not None and last_good-awaiting_lidar_since > 5.:
+                            update(**result)
+                            raise ValueError('Chegada estimada sem confirmação estável do LiDAR')
+                        if done and confirmed and matches >= 3:
+                            update(**result, checking_final_hold=True)
+                            send_velocity(0., 0.)
+                            ctl.finish(require_hold=True)
+                            hold_since = time.time()
+                            hold_start_monotonic = time.monotonic()
+                            continue
                     if last_good-last_report >= .7 or previous_stage != approach.stage:
                         update(**result)
                         last_report = last_good
@@ -348,9 +502,14 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                 v = w = 0.
                 matches = 0
                 reason = 'Sem varredura recente'
+                first_failure = first_failure or reason
             if hold_since is None and ctl is not None and ctl.phase == 'controle':
                 send_velocity(v, w)
-            if time.monotonic() - (last_good or started) > (3 if last_good else 12):
+            if hold_since is None and time.monotonic() - (last_good or started) > (3 if last_good else 12):
+                if docking and ctl is not None and ctl.phase in ('controle','hold_do_executor'):
+                    completed = recover(first_failure or reason)
+                    if completed: return completed
+                    continue
                 raise ValueError(reason)
             time.sleep(.055)
         raise ValueError('Tempo máximo da manobra atingido')

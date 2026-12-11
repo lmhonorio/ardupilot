@@ -83,17 +83,23 @@ class CycleControl:
             raise ValueError('Para o ciclo de docking, configure MIS_RESTART=0 na Cube')
 
     def await_job(self, job, states, index, success):
+        entry = success == 'concluída'
         deadline = time.monotonic()+620
         while True:
-            self.check(states, [index])
             status = orders.status()
             if status.get('id') != job:
                 raise ValueError('Outra ordem substituiu a manobra do ciclo')
-            if status['state'] == success and self.state() == states[-1]:
-                return
+            allowed = states
+            if entry and status.get('resume_count', 0):
+                # Each executor-owned HOLD → GUIDED adds two mode transitions.
+                guided = states[1][1] + 2*status['resume_count']
+                allowed = [('HOLD', guided-1), ('GUIDED', guided), ('HOLD', guided+1)]
+            self.check(allowed, [index])
+            if status['state'] == success and self.state() == allowed[-1]:
+                return allowed[-1]
             if status['state'] not in (*orders.ACTIVE, success):
                 raise ValueError(status.get('message', 'Manobra interrompida'))
-            if time.monotonic() >= deadline:
+            if not entry and time.monotonic() >= deadline:
                 raise ValueError('Tempo da manobra excedido')
             time.sleep(.15)
 
@@ -128,8 +134,8 @@ class CycleControl:
         hold = ('HOLD', generation+2)
         active_job = job
         try:
-            self.await_job(job, [('AUTO',generation), ('GUIDED',generation+1), hold],
-                           c.entry, 'concluída')
+            hold = self.await_job(job, [('AUTO',generation), ('GUIDED',generation+1), hold],
+                                  c.entry, 'concluída')
             arrived = time.monotonic()
             self.node.get_logger().info(f'Docking concluído; espera de {c.seconds:g} s em HOLD')
             self.select(c.delay, c.entry, [c.delay], hold)
@@ -140,7 +146,7 @@ class CycleControl:
                     raise ValueError('Ordem de docking mudou durante a espera')
                 refs = self.monitor.refresh()
                 if time.monotonic() >= deadline:
-                    if len(refs) == 1 and refs[0].meta['map_id'] == station:
+                    if len(refs) == 1 and refs[0].meta.get('tag_id', refs[0].meta['map_id']) == station:
                         break
                     if time.monotonic() >= deadline+8:
                         raise ValueError('FAST-LIO não reconfirmou a estação para a saída')

@@ -22,6 +22,6 @@ docker build -f source/companion/telemetria/Dockerfile -t rover-companion:mavros
 mv global_position.cpp source/companion/telemetria/gps/
 docker build -t rover-companion:mavros-best-gps source/companion/telemetria/gps
 if [ ! -e config/docking_apriltag.yaml ]; then cp source/companion/config/docking_apriltag.yaml config/; fi
-cp source/companion/telemetria/compose.yaml source/companion/telemetria/vigiar_link.py telemetria/
+cp source/companion/telemetria/compose.yaml source/companion/telemetria/vigiar_link.py source/companion/telemetria/camera_mavlink.py telemetria/
 cd telemetria
 docker compose up -d'

@@ -1,5 +1,4 @@
 """Docking embarcado por item de missão, com suporte ao ciclo de ensaio do QGC."""
-import contextlib
 import hashlib
 import json
 import math
@@ -7,7 +6,6 @@ import os
 import threading
 import time
 import uuid
-from collections import deque
 
 import numpy as np
 
@@ -20,11 +18,13 @@ def marker(plan, *, legacy_home=False):
         return None
     cycle = cycle_plan(plan)
     expected = cycle.entry if cycle else len(plan.waypoints)-1
-    if plan.current_seq != expected:
+    while not cycle and expected > 0 and plan.waypoints[expected].command == 2501:
+        expected -= 1
+    if plan.current_seq != expected or expected == 0:
         return None
     wp = plan.waypoints[expected]
     if wp.command == 92 and wp.param1 == 1:
-        key = None  # Guided enable has no station ID; identify it from the camera.
+        key = None  # The onboard map provides the station.
     elif (wp.command == 42702 and wp.param1 == 42 and wp.param2 == 0 and
           math.isfinite(wp.param3) and wp.param3 == int(wp.param3) and 0 <= wp.param3 < 1000000):
         key = orders.map_id(int(wp.param3))
@@ -46,14 +46,7 @@ def plan_token(plan, *, legacy_home=False):
 def matches_handoff(plan, meta):
     item = marker(plan)
     return (item is not None and item[1] == meta['mission_token'] and
-            (item[0] is None or item[0] == meta['map_id']))
-
-
-def visible_station(frames, now):
-    visible = [key for key, frame in frames.items() if 0 <= now-frame[2] < 2.]
-    if len(visible) > 1:
-        raise ValueError('Várias estações visíveis; enquadre uma única estação')
-    return visible[0] if visible else None
+            (meta.get('localization') == 'fast_lio_map' or item[0] is None or item[0] == meta['map_id']))
 
 
 class MissionFeed:
@@ -82,201 +75,107 @@ class MissionFeed:
         return self.plan if now-self.received < 5 else None
 
 
-def stationary_window(scans, image_stamp, delay, now):
-    """Cover the possible camera exposure through the latest paired LiDAR pose."""
-    if not scans or not -.1 <= now-scans[-1][0] < .55:
-        raise ValueError('Aguardando pose e nuvem recentes do FAST-LIO')
-    end = scans[-1][0]
-    start = min(image_stamp-delay, end-1.)
-    if end < image_stamp or scans[0][0] > start:
-        raise ValueError('Aguardando histórico de pose que cubra a identificação da tag')
-    first = max(i for i,s in enumerate(scans) if s[0] <= start)
-    window = scans[first:]
-    initial = window[0]
-    for previous, sample in zip(window, window[1:]):
-        if not 0 < sample[0]-previous[0] <= .5:
-            raise ValueError('Lacuna na odometria durante a identificação da tag')
-        norm = np.linalg.norm(initial[3])*np.linalg.norm(sample[3])
-        if (math.dist(initial[2][:3],sample[2][:3]) > .025 or norm == 0 or
-                abs(np.dot(initial[3],sample[3]))/norm < math.cos(math.radians(1.5)/2)):
-            raise ValueError('O rover se moveu desde a identificação; aguardando nova leitura da tag')
-    return window
-
-
-def scan_poses(live, samples):
-    result = []
-    for ts,points,odom_msg in samples:
-        pose = live.lidar_pose(odom_msg)
-        if pose is not None:
-            q = odom_msg.pose.pose.orientation
-            result.append((ts,points,pose,(q.x,q.y,q.z,q.w)))
-    return result
-
-
-def locate_wall(saved, reference, previous, scans, image, camera, delay, tag_size):
-    from parede_dock import parede_por_registro, calibrar_parede
-    from destino_apriltag import medir
-
-    try:
-        return parede_por_registro(saved['wall'], reference, scans, None, saved['exclusion'])
-    except ValueError as exc:
-        registration_error = str(exc)
-    nearest = min(scans, key=lambda s: abs(s[0]-image[0]+delay/2))
-    guess, _, _, _ = medir(nearest, image[1], camera, np.asarray(camera['position_from_lidar_m']),
-                            saved['sign'], saved['yaw'], preview_size=tag_size)
-    if previous is not None:
-        # A FAST-LIO session may already have been registered to this map.
-        # The old transform is only a candidate, never the current vehicle pose.
-        wall, points = previous
-        try:
-            return parede_por_registro(wall, points, scans, guess, saved['exclusion'])
-        except ValueError as exc:
-            registration_error = str(exc)
-    try:
-        return calibrar_parede(np.empty((0,3)), [s[1] for s in scans], scans[-1][2], guess, tag_size)
-    except ValueError as exc:
-        raise ValueError(f'{registration_error}. Identificação geométrica do fundo: {exc}') from exc
-
-
-def observe(node, expected, still_active, config):
-    from functools import partial
+def nearest_order(monitor, still_active, *, required_tag=None):
     from common.ros_cloud import cloud_xyz
-    from geometry_msgs.msg import PolygonStamped
-    from message_filters import Subscriber, TimeSynchronizer
-    from sensor_msgs.msg import PointCloud2
-    from nav_msgs.msg import Odometry
-    from rclpy.qos import qos_profile_sensor_data as qos
-    from executar_xy import domain
+    from mapa_salvo import SavedReference
     from servidor import Map
-    from docking_apriltag.entrar import stamp
 
-    sizes = {tag['id']:tag['size_m'] for station in config['registry'] for tag in station['apriltags']}
-    if expected is not None and expected not in sizes:
-        raise ValueError(f'AprilTag {expected} ausente do perfil da câmera')
-    camera = config['camera']
-    delay = camera.get('latency_bound_s')
-    delay = .5 if delay is None else delay
-    frames = {}
-    raw_scans = deque(maxlen=120)
-    mutex = threading.Lock()
-    def pixels(key, msg):
-        if msg.header.frame_id != 'docking_camera_optical' or len(msg.polygon.points) != 4:
-            return
-        corners = np.array([[p.x,p.y] for p in msg.polygon.points])
-        ts = stamp(msg)
-        if np.isfinite(corners).all() and 0 < ts <= time.time()+.05:
-            with mutex:
-                if key not in frames or ts > frames[key][0]:
-                    frames[key] = ts,corners,time.monotonic()
-
-    def pair(scan, pose):
-        if scan.header.frame_id == pose.header.frame_id == 'camera_init':
-            points = cloud_xyz(scan)
-            with mutex:
-                raw_scans.append((stamp(scan),points,pose))
-
-    with contextlib.ExitStack() as stack:
-        lidar = stack.enter_context(domain('observar_parede_missao',21))
-        cloud = Subscriber(lidar,PointCloud2,'/lio_pi/cloud_registered',qos_profile=qos)
-        odom = Subscriber(lidar,Odometry,'/lio_pi/odometry',qos_profile=qos)
-        sync = TimeSynchronizer([cloud,odom],12)
-        sync.registerCallback(pair)
-        deadline = time.monotonic()+12
-        while still_active():
-            with mutex:
-                if raw_scans and raw_scans[-1][0]-raw_scans[0][0] >= 2.+delay:
-                    break
-            if time.monotonic() >= deadline:
-                raise ValueError('Sem histórico recente de nuvem e odometria do FAST-LIO')
-            time.sleep(.08)
-        else:
-            raise ValueError('Comando de missão deixou de estar ativo')
-        for key in sizes:
-            sub = node.create_subscription(PolygonStamped,f'/docking/apriltag_{key}/pixels',
-                                           partial(pixels,key),qos)
-            stack.callback(node.destroy_subscription,sub)
-        key = image = saved = None
-        reason = 'Aguardando uma estação identificada pela câmera'
-        deadline = time.monotonic()+25
-        while still_active() and time.monotonic()<deadline:
-            time.sleep(.12)
-            with mutex:
-                images, samples = dict(frames), list(raw_scans)
-            candidate = visible_station(images,time.monotonic())
-            if candidate is not None and expected is not None and candidate != expected:
-                raise ValueError(f'Tag visível {candidate} difere da estação solicitada {expected}')
-            if image is not None and candidate is not None and candidate != key:
-                raise ValueError('A estação identificada mudou durante a projeção')
-            if image is None:
-                if candidate is None:
-                    continue
-                image = images[candidate]
-                if key != candidate:
-                    key = candidate
-                    path = orders.ROOT/'mapas'/f'{key}.xy'
-                    if not path.exists():
-                        raise ValueError(f'Mapa {key} ainda não cadastrado')
-                    payload = path.read_bytes()
-                    digest = hashlib.sha256(payload).hexdigest()
-                    saved, reference = orders.decode(payload)
-                    orders.check_wall(saved.get('wall'))
-                    previous = orders.previous_dock_geometry(key, digest)
-                    live = Map(saved['yaw'], saved['sign']==-1, saved['origin'])
-                    flip = np.array([1,saved['sign'],saved['sign']],dtype=np.float32)
-            try:
-                window = stationary_window(scan_poses(live,samples),image[0],delay,time.time())
-            except ValueError as exc:
-                reason = str(exc)
-                if candidate == key and images[key][0] > image[0]:
-                    image = images[key]
-                continue
-            try:
-                scans = [(ts,points*flip,p,q) for ts,points,p,q in window]
-                wall = locate_wall(saved,reference,previous,scans,image,camera,delay,sizes[key])
-            except ValueError as exc:
-                reason = str(exc)
-                continue
-            with mutex:
-                samples = list(raw_scans)
-                images = dict(frames)
-                observed = visible_station(images,time.monotonic())
-            if observed is not None and observed != key:
-                raise ValueError('Outra estação apareceu durante a projeção')
-            try:
-                last = stationary_window(scan_poses(live,samples),image[0],delay,time.time())[-1]
-            except ValueError as exc:
-                reason = str(exc)
-                if observed == key and images[key][0] > image[0]:
-                    image = images[key]
-                continue
-            if still_active():
-                return dict(version=1,id=uuid.uuid4().hex,collection=live.collection,
-                            frame='camera_init',stamp=last[0],pose=last[2],map_id=key,
-                            sign=saved['sign'],origin=saved['origin'],yaw=saved['yaw'],
-                            exclusion=saved['exclusion'],wall=wall,tag_id=key,reference_sha256=digest)
-        raise ValueError(reason if still_active() else 'Comando de missão deixou de estar ativo')
+    key, path = orders.active_map()
+    payload = path.read_bytes()
+    saved, cloud = orders.decode(payload)
+    if saved.get('map_id') != key or saved.get('kind') != 'mapa':
+        raise ValueError('Cadastro de mapa inconsistente')
+    digest = hashlib.sha256(payload).hexdigest()
+    stations = orders.map_stations(saved)
+    if not stations:
+        raise ValueError('Cadastre um destino de recarga no mapa ativo.')
+    live = Map(saved['yaw'], saved['sign'] == -1, saved['origin'])
+    reference = SavedReference(cloud, dict(docking=saved, pose=saved['pose'], exclusion=saved['exclusion']), live)
+    flip = np.array([1,saved['sign'],saved['sign']], dtype=np.float32)
+    deadline = time.monotonic()+20
+    reason = 'Aguardando nuvem e odometria recentes do FAST-LIO'
+    while time.monotonic() < deadline and still_active():
+        sample = monitor.latest
+        if sample is None or sample[0] == reference.stamp or not -.1 <= time.time()-sample[0] < .55:
+            time.sleep(.04)
+            continue
+        ts, scan, odom = sample
+        raw = live.lidar_pose(odom)
+        if raw is None:
+            time.sleep(.04)
+            continue
+        fix = reference.locate((ts, cloud_xyz(scan)*flip, raw), live.collection, [])
+        if fix['pose'] is None:
+            reason = fix['message']
+            continue
+        station = min(stations.values(), key=lambda s: (math.dist(fix['pose'][:2], s['goal']), s['tag_id']))
+        if required_tag is not None and station['tag_id'] != required_tag:
+            raise ValueError(f"A estação mais próxima é {station['tag_id']}, esperada {required_tag}")
+        origin, inverse = reference.inverse_frame()
+        local = reference.station_layer()[str(station['tag_id'])]
+        meta = dict(version=1, id=uuid.uuid4().hex, kind='docking', collection=live.collection,
+                    frame='camera_init', stamp=ts, pose=raw, map_id=key, tag_id=station['tag_id'],
+                    localization='fast_lio_map', sign=saved['sign'], origin=saved['origin'],
+                    yaw=saved['yaw'], exclusion=saved['exclusion'], reference_sha256=digest,
+                    wall=local['wall'], wall_center=(local['wall'] or {}).get('center'),
+                    goal=local['goal'], approach_points=local['approach_points'],
+                    home_gps=(local.get('charging_point') or {}).get('gps'))
+        if -.1 <= time.time()-ts < .55 and still_active():
+            return meta, (cloud-origin) @ inverse
+    raise ValueError(reason if still_active() else 'Comando de missão deixou de estar ativo')
 
 
-def main(check_id=None, config_path='/config/docking_apriltag.yaml'):
-    from docking_apriltag.config import load
+def submit_nearest(meta, points, retry_claim=None):
+    packet = orders.encode(meta, points)
+    return orders.receive(packet, hashlib.sha256(packet).hexdigest(), retry_claim=retry_claim)
+
+
+def main(check_id=None, *, dispatch=False, collection=None):
     from executar_xy import domain
-    config = load(config_path)
     with domain('observar_comando_dock', int(os.getenv('ROS_DOMAIN_ID',20))) as node:
-        if check_id is not None:
-            from executar_xy import navigate
-            seen = observe(node,check_id,lambda: True,config)
-            meta, reference = orders.prepared_reference(seen)
-            report = navigate(meta,reference,lambda: False,lambda **kw: None,passive=True)
-            print(json.dumps(dict(tag=check_id,goal=meta['goal'],**report)), flush=True)
+        if check_id is not None or dispatch:
+            from saida_dock import Monitor
+            from mavros_msgs.msg import State
+            from docking_apriltag.entrar import stamp
+            from rclpy.qos import qos_profile_sensor_data
+            latest = None
+            interrupted = threading.Event()
+            def ready(msg):
+                return msg is not None and msg.connected and msg.armed and msg.mode == 'GUIDED' and -.1 <= time.time()-stamp(msg) < 2.
+            def state(msg):
+                nonlocal latest
+                if ready(latest) and not ready(msg):
+                    interrupted.set()
+                latest = msg
+            def authorized():
+                return not dispatch or (ready(latest) and not interrupted.is_set())
+            if dispatch:
+                node.create_subscription(State, '/mavros/state', state, qos_profile_sensor_data)
+                deadline = time.monotonic()+4
+                while latest is None and time.monotonic() < deadline:
+                    time.sleep(.05)
+                if not authorized():
+                    raise ValueError('O destino direto exige GUIDED e armamento confirmados pela Cube.')
+            with domain('localizar_estacao_mais_proxima', 21) as lidar:
+                meta, points = nearest_order(Monitor(lidar), authorized, required_tag=check_id)
+            if dispatch:
+                if collection:
+                    meta['collection'] = collection
+                if not authorized():
+                    raise ValueError('O estado da Cube mudou durante a localização.')
+                print(json.dumps(submit_nearest(meta, points)), flush=True)
+            else:
+                print(json.dumps(dict(map_id=meta['map_id'], tag_id=meta['tag_id'], goal=meta['goal'],
+                                      pose=meta['pose'], distance=math.dist(meta['pose'][:2],meta['goal']))), flush=True)
             return
         from mavros_msgs.srv import SetMode
         from saida_dock import AutoEdge, Monitor
         with domain('reconhecer_saida_dock', 21) as lidar:
             _manage(node, MissionFeed(node), Monitor(lidar), AutoEdge(),
-                    node.create_client(SetMode, '/mavros/set_mode'), config)
+                    node.create_client(SetMode, '/mavros/set_mode'))
 
 
-def _manage(node, feed, monitor, edge, mode_client, config):
+def _manage(node, feed, monitor, edge, mode_client):
     from docking_apriltag.entrar import stamp
     from mavros_msgs.msg import State
     from rclpy.qos import qos_profile_sensor_data
@@ -334,7 +233,7 @@ def _manage(node, feed, monitor, edge, mode_client, config):
         except (ValueError, OSError) as exc:
             node.get_logger().warning(f'Reconhecimento da estação: {exc}', throttle_duration_sec=5.)
             refs = []
-        present = tuple(ref.meta['map_id'] for ref in refs)
+        present = tuple((ref.meta['map_id'], ref.meta.get('tag_id',ref.meta['map_id'])) for ref in refs)
         if present != recognized:
             recognized = present
             if present:
@@ -397,13 +296,13 @@ def _manage(node, feed, monitor, edge, mode_client, config):
             if cycle:
                 controller = CycleControl(node, feed, monitor, request, read_state, token, cycle)
                 controller.check_resume(initial)
-            seen = observe(node,key,active,config)
+            seen, points = nearest_order(monitor, active)
             if active():
-                job = orders.activate_saved(dict(seen,mission_token=token), retry_claim=retry_claim)
+                job = submit_nearest(dict(seen,mission_token=token), points, retry_claim=retry_claim)
                 retry_from = None
-                node.get_logger().info(f"Docking da missão entregue: mapa {seen['map_id']}")
+                node.get_logger().info(f"Docking da missão entregue: mapa {seen['map_id']}, estação {seen['tag_id']}")
                 if controller:
-                    controller.run(job['id'], seen['map_id'], initial[1])
+                    controller.run(job['id'], seen['tag_id'], initial[1])
         except (RuntimeError, ValueError, OSError) as exc:
             node.get_logger().warning(str(exc))
             if controller:
@@ -418,5 +317,6 @@ if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--verificar',type=int,metavar='ID',help='Testar percepção e localização sem atuar')
+    parser.add_argument('--mais-proxima', action='store_true')
     args = parser.parse_args()
-    main(args.verificar)
+    main(args.verificar, dispatch=args.mais_proxima)

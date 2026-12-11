@@ -3,7 +3,7 @@ version: 1
 validated: false
 family: tag36h11
 camera:
-  manage_stream: true
+  manage_stream: false  # Alimentação do Samsung comandada pelo componente MAVLink.
   url: "http://192.168.1.161:8080/stream.mjpg"
   fixed_mount: true
   # Centro óptico em relação ao MID360, eixos frente/esquerda/cima.

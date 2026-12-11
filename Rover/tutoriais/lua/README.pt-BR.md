@@ -2,6 +2,8 @@
 
 # Alocacao diferencial do Rover em Lua
 
+O perfil da Cube física com os quatro C620, os parâmetros lidos no rover e o teste de docking estão em [Acionamento por CAN](CUBE_CAN.md).
+
 Para as chamadas de inicialização e execução, consulte o
 [Manual de simulação](../simulacao/MANUAL_SIMULACAO.md).
 

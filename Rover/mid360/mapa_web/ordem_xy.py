@@ -17,7 +17,8 @@ ROOT = Path(os.environ.get('DOCKING_XY_DIR', '/data'))
 DOCK_OFFSETS_M = (3., 1.)
 TAG_STANDOFF_M = .30  # distância horizontal da origem do MID360 à parede da tag
 ACTIVE = ('recebida', 'executando')
-MAX_BYTES = 12_000_000 + 4096
+MAX_HEADER = 128 * 1024
+MAX_BYTES = 12_000_000 + MAX_HEADER + 1
 
 
 def encode(meta, points):
@@ -27,7 +28,7 @@ def encode(meta, points):
 
 def decode(payload):
     header, sep, body = payload.partition(b'\n')
-    if not sep or len(header) > 4096 or len(payload) > MAX_BYTES or len(body) % 12:
+    if not sep or len(header) > MAX_HEADER or len(payload) > MAX_BYTES or len(body) % 12:
         raise ValueError('Pacote de mapa inválido')
     m = json.loads(header)
     if (m['version'] != 1 or m['frame'] != 'camera_init' or
@@ -78,7 +79,7 @@ def record(state, **kw):
 
 def map_id(value):
     if not re.fullmatch(r'0|[1-9][0-9]{0,5}', str(value)):
-        raise ValueError('Informe o ID numérico do mapa, igual ao ID impresso do AprilTag')
+        raise ValueError('Informe o ID numérico entre 0 e 999999')
     return int(value)
 
 
@@ -103,16 +104,17 @@ def store_map(payload, digest, *, replace_wall=False, select=False):
     key = map_id(meta.get('map_id'))
     if meta.get('kind') != 'mapa' or meta.get('stable_seconds') != 10:
         raise ValueError('O cadastro requer um mapa com filtragem temporal')
+    stations = map_stations(meta)
     if meta.get('wall') is not None:
         check_wall(meta['wall'])
     folder = ROOT/'mapas'
     folder.mkdir(exist_ok=True)
     target = folder/f'{key}.xy'
     with locked():
+        if select and status()['state'] in ACTIVE:
+            raise ValueError('Aguarde a conclusão da manobra para trocar o mapa')
         if select:
-            if status()['state'] in ACTIVE:
-                raise ValueError('Aguarde a conclusão da manobra para trocar o mapa')
-            if not meta.get('wall'):
+            if not stations:
                 raise ValueError('Sem parede calibrada para docking')
             # The exit monitor otherwise prefers a maneuver in the old map frame.
             atomic(ROOT/f'referencia-dock-{key}', b'mapa')
@@ -130,7 +132,13 @@ def store_map(payload, digest, *, replace_wall=False, select=False):
                 archive.mkdir(exist_ok=True)
                 revision = hashlib.sha256(previous).hexdigest()
                 atomic(archive/f'{key}-{revision}.xy', previous)
+        if meta.get('stations') is not None and target.exists() and not select:
+            missing = set(map_stations(old)) - set(stations)
+            if missing:
+                raise ValueError('Carregue o mapa salvo e use como ao vivo para preservar as estações ' + ', '.join(sorted(missing)))
         atomic(target, payload)
+        if select or replace_wall:
+            atomic(ROOT/'mapa-ativo', str(key).encode())
     return dict(map_id=key, sha256=digest, dock=bool(meta.get('wall')))
 
 
@@ -171,6 +179,44 @@ def station_geometry(meta):
         charge['gps'] = dict(source='unavailable', datum='WGS84', latitude=None, longitude=None,
                              reason='A posição GPS cadastrada corresponde ao destino anterior.')
     return dict(meta, charging_point=charge, goal=goal, approach_points=points)
+
+
+def map_stations(meta):
+    """Existing maps have one station (the map ID); newer maps index them by tag."""
+    entries = meta.get('stations')
+    if entries is None:
+        if meta.get('map_id') is None or not (meta.get('wall') or meta.get('charging_point')):
+            return {}
+        entries = {str(map_id(meta['map_id'])): meta}
+    if not isinstance(entries, dict):
+        raise ValueError('Cadastro de estações inválido')
+    result = {}
+    for label, entry in entries.items():
+        key = map_id(label)
+        if not isinstance(entry, dict) or map_id(entry.get('tag_id', key)) != key:
+            raise ValueError('ID da estação incompatível com o cadastro')
+        wall = entry.get('wall')
+        if wall:
+            check_wall(wall)
+        info = station_geometry({k: entry.get(k) for k in ('goal','wall','charging_point')})
+        goal = (info['charging_point'] or {}).get('xy', info['goal'])
+        if not isinstance(goal, list) or len(goal) != 2 or not all(type(x) in (int,float) and math.isfinite(x) for x in goal):
+            raise ValueError(f'Destino X,Y inválido para a estação {key}')
+        result[str(key)] = dict(info, goal=goal, tag_id=key)
+    return result
+
+
+def active_map():
+    folder = ROOT/'mapas'
+    pointer = ROOT/'mapa-ativo'
+    if pointer.exists():
+        key = map_id(pointer.read_text().strip())
+    else:
+        files = list(folder.glob('*.xy'))
+        if len(files) != 1:
+            raise ValueError('Selecione o mapa de docking no mapScan.')
+        key = map_id(files[0].stem)
+    return key, folder/f'{key}.xy'
 
 
 def previous_dock_geometry(key, digest):
@@ -263,6 +309,10 @@ def receive(payload, digest, *, retry_claim=None):
             raise ValueError('Já existe uma manobra na Raspberry')
         if not -.5 <= time.time() - m['stamp'] <= 60:
             raise ValueError('Mapa expirado antes da entrega; selecione novamente')
+        if m.get('localization') == 'fast_lio_map':
+            key, registry = active_map()
+            if key != m['map_id'] or hashlib.sha256(registry.read_bytes()).hexdigest() != m['reference_sha256']:
+                raise ValueError('O mapa ativo mudou durante a localização. Selecione novamente.')
         token = m.get('mission_token')
         if token:
             if not re.fullmatch('[0-9a-f]{64}', token):
@@ -280,7 +330,7 @@ def receive(payload, digest, *, retry_claim=None):
         atomic(path, payload)
         if m.get('kind') in ('docking', 'saida'):
             atomic(ROOT/f"referencia-dock-{map_id(m['map_id'])}", m['id'].encode())
-        record('recebida', kind=m.get('kind', 'xy'), id=m['id'], goal=m['goal'], approach_points=m.get('approach_points'), collection=m['collection'], sha256=digest, map_id=m.get('map_id'))
+        record('recebida', kind=m.get('kind', 'xy'), id=m['id'], goal=m['goal'], approach_points=m.get('approach_points'), collection=m['collection'], sha256=digest, map_id=m.get('map_id'), tag_id=m.get('tag_id'))
         return status()
 
 
@@ -354,11 +404,20 @@ def worker():
 if __name__ == '__main__':
     if sys.argv[1:] == ['servir']:
         worker()
+    elif sys.argv[1] == 'mais-proxima':
+        if len(sys.argv) != 3 or not re.fullmatch('[a-f0-9]{32}', sys.argv[2]):
+            raise ValueError('Identificação da coleta atual inválida')
+        from missao_tag import main
+        main(dispatch=True, collection=sys.argv[2])
     elif sys.argv[1] == 'parede':
         key = map_id(sys.argv[2])
-        path = ROOT/'mapas'/f'{key}.xy'
+        try:
+            _, path = active_map()
+        except ValueError:
+            path = ROOT/'mapas'/f'{key}.xy'
         saved = decode(path.read_bytes())[0] if path.exists() else {}
-        print(json.dumps(dict(wall=saved.get('wall'),name=saved.get('map'))))
+        station = map_stations(saved).get(str(key), {})
+        print(json.dumps(dict(wall=station.get('wall'),name=saved.get('map'))))
     elif sys.argv[1] == 'selecionar-mapa':
         print(json.dumps(store_map(sys.stdin.buffer.read(MAX_BYTES+1), sys.argv[2],
                                    replace_wall=True, select=True)))

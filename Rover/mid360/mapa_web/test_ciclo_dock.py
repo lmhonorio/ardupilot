@@ -47,7 +47,7 @@ class TestCycle(unittest.TestCase):
                     heartbeat(Msg(mode=mode, armed=True, connected=mode != 'OFFLINE',
                                   header=Msg(stamp=Msg(sec=clock,nanosec=0))))
                 delivered = []
-                def accept(request, *, retry_claim):
+                def accept(request, points, *, retry_claim):
                     job = orders.status()['id']
                     self.assertEqual(retry_claim, (token, job))
                     self.assertEqual((root/'mission-claim').read_text(), token)
@@ -57,11 +57,11 @@ class TestCycle(unittest.TestCase):
                 with patch.object(orders, 'ROOT', root), patch('missao_tag.time.sleep', tick), \
                      patch('missao_tag.time.monotonic', lambda: clock), \
                      patch('missao_tag.time.time', lambda: clock), \
-                     patch('missao_tag.observe', return_value={'map_id':0}), \
-                     patch.object(orders, 'activate_saved', accept):
+                     patch('missao_tag.nearest_order', return_value=({'map_id':0,'tag_id':7}, [])), \
+                     patch('missao_tag.submit_nearest', accept):
                     orders.record('interrompida', id='anterior')
                     with self.assertRaises(StopIteration):
-                        _manage(node, feed, monitor, AutoEdge(), Mock(), {})
+                        _manage(node, feed, monitor, AutoEdge(), Mock())
                 self.assertEqual(len(delivered), expected)
 
     def test_plan_from_qground_and_legacy_final_only(self):
@@ -108,3 +108,19 @@ class TestCycle(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'tolerância'):
                 c.run('a', 0, 1)
         c.select.assert_not_called()
+
+    def test_cycle_tracks_two_executor_hold_resume_pairs(self):
+        c = CycleControl.__new__(CycleControl)
+        plan = example()
+        c.token, c.feed = plan_token(plan), Mock()
+        c.feed.refresh.return_value = plan
+        states = [('AUTO',4), ('GUIDED',5), ('HOLD',6)]
+        samples = [(0,'GUIDED',5), (0,'HOLD',6), (1,'HOLD',6), (1,'GUIDED',7),
+                   (1,'HOLD',8), (2,'GUIDED',9), (2,'HOLD',10)]
+        it = iter(samples)
+        def status():
+            n, mode, generation = next(it)
+            c.state = lambda: (mode, generation)
+            return dict(id='job', resume_count=n, state='concluída' if generation==10 else 'executando')
+        with patch('ciclo_dock.orders.status',status), patch('ciclo_dock.time.sleep'):
+            self.assertEqual(c.await_job('job',states,1,'concluída'),('HOLD',10))

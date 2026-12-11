@@ -2,6 +2,7 @@
 
 bool ModeGuided::_enter()
 {
+    _have_dock_fix = false;
     // initialise submode to stop or loiter
     if (rover.is_boat()) {
         if (!start_loiter()) {
@@ -17,6 +18,27 @@ bool ModeGuided::_enter()
     send_notification = false;
 
     return true;
+}
+
+// The companion stamps each scan-to-map fix in the FCU boot clock, using
+// the Cube's LIO_DOCK timestamp. A delayed or duplicated packet cannot renew it.
+void ModeGuided::note_dock_fix(uint32_t sample_ms)
+{
+    constexpr uint32_t max_fix_age_ms = 550;
+    if (AP_HAL::millis() - sample_ms <= max_fix_age_ms) {
+        _dock_fix_ms = sample_ms;
+        _have_dock_fix = true;
+    }
+}
+
+bool ModeGuided::has_dock_velocity_and_fix() const
+{
+    const uint32_t now = AP_HAL::millis();
+    return _have_dock_fix && now - _dock_fix_ms <= 550 &&
+           _guided_mode == SubMode::TurnRateAndSpeed && have_attitude_target &&
+           now - _des_att_time_ms <= 550 &&
+           _desired_speed >= 0 && _desired_speed <= 0.125f &&
+           fabsf(_desired_yaw_rate_cds) <= degrees(0.46f) * 100.0f;
 }
 
 void ModeGuided::update()

@@ -139,65 +139,46 @@ local function decodeYawFromWaypointZ(angle_from_alt)
   return funcs:mapTo360(angle_from_alt), false
 end
 
---[[
-Check if a waypoint was reached and trigger yaw control if param4 is valid
--- @return bool - true if yaw control was triggered
---]]
-local function triggerYawControlOnReachedWaypoint()
-  local idx = mission:get_current_nav_index()
-  if not idx then
+-- The companion accepts GUIDED_ENABLE or NAV_SCRIPT_TIME(command=42, timeout=0)
+-- as the mission handoff. Neither command authorizes a Lua yaw maneuver.
+local function dockingHandoff(item)
+  return item:command() == 92 or
+         (item:command() == 42702 and item:param1() == 42 and item:param2() == 0)
+end
+
+local function triggerYawControlOnReachedWaypoint(idx)
+  local reached_idx = last_nav_idx
+  last_nav_idx = idx
+  -- An initial sample, HOME, a rewind, or resuming AUTO is not a waypoint arrival.
+  if not reached_idx or reached_idx == 0 or not idx or idx <= reached_idx then
     return false
   end
 
-  -- Initialize the index tracker
-  if last_nav_idx == nil then
-    last_nav_idx = idx
+  local next_item = mission:get_item(idx)
+  local item = mission:get_item(reached_idx)
+  if not next_item or dockingHandoff(next_item) or
+     mission:get_current_nav_id() ~= next_item:command() or
+     not item or item:command() ~= 16 or mission:get_prev_nav_cmd_id() ~= 16 then
+    return false
+  end
+  local yaw_target_deg, is_pass_through = decodeYawFromWaypointZ(item:z())
+  if is_pass_through or yaw_target_deg == nil then
     return false
   end
 
-  -- When the nav index changes, the previous waypoint was reached
-  if idx ~= last_nav_idx then
-    local reached_idx = last_nav_idx
-    last_nav_idx = idx
-    local item = mission:get_item(reached_idx)
-    if not item then
-      resetYawControlState()
-      return false
-    end
-
-    -- Only handle NAV_WAYPOINT (16) with valid param4 (yaw)
-    if item:command() ~= 16 then
-      resetYawControlState()
-      return false
-    end
-
-    local yaw_target_deg, is_pass_through = decodeYawFromWaypointZ(item:z())
-
-    -- If angle == -1, treat as pass-through waypoint: do NOT switch modes
-    -- This value must be used in the waypoint before a DO_SET_REVERSE transition
-    -- so the mission remains in AUTO while ArduRover changes the driving direction.
-    if is_pass_through then
-      -- clear any previous target just in case
-      resetYawControlState()
-      return false
-    end
-
-    if yaw_target_deg == nil then
-      resetYawControlState()
-      return false
-    end
-
-    yaw_target_rad = math.rad(yaw_target_deg)
-
-    -- Reset PID state and start alignment
-    steering_steady_pid:resetInternalState()
-    yaw_align_steps = 0
-    -- Stop the vehicle and take over yaw using STEERING mode
-    applyControlAllocation(0, 0)
-    vehicle:set_mode(DRIVING_MODES.STEERING)
-    return true
+  -- A radio/mode or mission change may have happened while reading the items.
+  if vehicle:get_mode() ~= DRIVING_MODES.AUTO or mission:state() ~= MISSION_STATE.RUNNING
+      or mission:get_current_nav_index() ~= idx or mission:get_current_nav_id() ~= next_item:command() then
+    return false
   end
-  return false
+  if not vehicle:set_mode(DRIVING_MODES.STEERING) then
+    return false
+  end
+  yaw_target_rad = math.rad(yaw_target_deg)
+  yaw_align_steps = 0
+  steering_steady_pid:resetInternalState()
+  applyControlAllocation(0, 0)
+  return true
 end
 
 -------------------------------------------------------------------------------
@@ -285,23 +266,19 @@ Perform vehicle control in Auto mode
 local function applyPWMAutoMode()
   local idx = mission:get_current_nav_index()
 
-  -- Detect mission restart / rewind: current index went backwards
-  if idx and last_nav_idx and idx < last_nav_idx then
-    resetYawControlState()
-    last_nav_idx = nil
-  end
-
   -- Controls end of mission
   local mission_state = mission:state()
   if mission_state == MISSION_STATE.FINISHED then
+    last_nav_idx = nil
     applyControlAllocation(0, 0)
     vehicle:set_mode(DRIVING_MODES.MANUAL)
     return
   end
 
-  -- If we reached a waypoint, check if we need to align yaw from param4 with a valid value
-  if triggerYawControlOnReachedWaypoint() then
-    return
+  if mission_state == MISSION_STATE.RUNNING then
+    if triggerYawControlOnReachedWaypoint(idx) then return end
+  else
+    last_nav_idx = nil
   end
 
   -- Acquiring throttle and steering from internal control output
@@ -342,13 +319,15 @@ local function update()
 
   -- Run control output allocation based on the current driving mode
   local vehicle_mode = vehicle:get_mode()
+  if vehicle_mode ~= DRIVING_MODES.AUTO then last_nav_idx = nil end
+  if yaw_target_rad and vehicle_mode ~= DRIVING_MODES.STEERING then resetYawControlState() end
   if vehicle_mode ~= DRIVING_MODES.GUIDED then guided_tick = nil end
   if vehicle_mode == DRIVING_MODES.MANUAL then
     applyPWMManualMode()
     return update, 200
   elseif vehicle_mode == DRIVING_MODES.STEERING then
-    -- We use steering mode for yaw alignment
-    applyPWMSteeringMode()
+    -- Only run the yaw maneuver for a mode change requested by this script.
+    if yaw_target_rad then applyPWMSteeringMode() end
     return update, 200
   elseif vehicle_mode == DRIVING_MODES.AUTO then
     applyPWMAutoMode()

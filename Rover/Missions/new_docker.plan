@@ -16,9 +16,25 @@
         "items": [
             {
                 "autoContinue": true,
-                "command": 92,
+                "command": 2500,
                 "doJumpId": 1,
                 "frame": 2,
+                "params": [
+                    0,
+                    0.2,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0
+                ],
+                "type": "SimpleItem"
+            },
+            {
+                "autoContinue": true,
+                "command": 92,
+                "doJumpId": 2,
+                "frame": 0,
                 "params": [
                     1,
                     0,
@@ -32,9 +48,9 @@
             }
         ],
         "plannedHomePosition": [
-            -21.7776774191708,
-            -43.372495556745235,
-            920
+            -21.777683756931253,
+            -43.372505957509645,
+            923
         ],
         "vehicleType": 10,
         "version": 2

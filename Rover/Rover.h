@@ -311,6 +311,7 @@ private:
     // ekf_check.cpp
     void ekf_check();
     bool ekf_over_threshold();
+    bool can_continue_lio_docking() const;
     bool ekf_position_ok();
     void failsafe_ekf_event();
     void failsafe_ekf_off_event(void);

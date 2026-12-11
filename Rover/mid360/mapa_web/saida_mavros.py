@@ -8,7 +8,7 @@ import rclpy
 from geometry_msgs.msg import TwistStamped
 from mavros_msgs.msg import PositionTarget, State
 from sensor_msgs.msg import NavSatFix
-from std_msgs.msg import Float64
+from std_msgs.msg import Bool, Float64
 from rclpy.qos import qos_profile_sensor_data
 
 rclpy.init()
@@ -20,6 +20,7 @@ fix = None
 heading = None
 last_body = 0.
 mapping = False
+filter_selection = node.create_publisher(Bool, '/mapscan/motion_filter_enabled', 1)
 
 
 def motion(msg, velocity, rate, source):
@@ -131,6 +132,7 @@ try:
                     packet=json.loads(line)
                     if len(packet) in (2,3) and packet[0]=='ping':
                         mapping = len(packet) == 3 and packet[2] is True
+                        filter_selection.publish(Bool(data=mapping))
                         print('CLOCK',packet[1],time.time(),flush=True)
 finally:
     node.destroy_node()

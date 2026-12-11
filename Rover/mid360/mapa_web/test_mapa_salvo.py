@@ -1,3 +1,4 @@
+import hashlib
 import math
 import json
 import tempfile
@@ -135,3 +136,35 @@ class SavedViewsTest(unittest.TestCase):
             finally:
                 selection.close()
                 selection.worker.join(3)
+
+    def test_nearest_uses_registered_pose_and_tag_with_distinct_map_id(self):
+        from missao_tag import nearest_order, submit_nearest
+        wall = dict(center=[1.3,0,.5], across=[0,-1,0], up=[0,0,1], width_m=1., height_m=1.)
+        stations = {'71':dict(wall=wall, goal=[1.,0.]),
+                    '8':dict(goal=[-3.,1.], charging_point=dict(xy=[-3.,1.]))}
+        meta = dict(version=1, id='a'*32, collection='b'*32, frame='camera_init', kind='mapa',
+                    pose=[0.,0.,0.,0.], yaw=0., origin=[0.,0.,0.], sign=1, exclusion=0.,
+                    stamp=time.time(), map_id=23, stable_seconds=10., goal=[1,0], stations=stations)
+        delta=[12., -7., math.radians(65.)]
+        scan=transform(self.points,delta)
+        class Sensor:
+            @property
+            def latest(self):
+                return time.time(), scan, None
+        root=Path(self.temp.name)
+        with patch.object(orders,'ROOT',root), patch('common.ros_cloud.cloud_xyz',side_effect=lambda x:x):
+            payload=orders.encode(meta,self.points)
+            orders.store_map(payload, hashlib.sha256(payload).hexdigest(), replace_wall=True)
+            for pose, tag in [([0.,0.],71), ([-2.6,1.],8)]:
+                raw=transform(np.array([[*pose,0.]]),delta)[0].tolist()+[delta[2]]
+                with patch.object(Map,'lidar_pose',return_value=raw):
+                    candidate, pts=nearest_order(Sensor(),lambda:True)
+                self.assertEqual((candidate['map_id'],candidate['tag_id']),(23,tag))
+                goal=stations[str(tag)]['goal']
+                np.testing.assert_allclose(candidate['goal'],transform(np.array([[*goal,0.]]),delta)[0,:2],atol=.06)
+                self.assertEqual(len(candidate['approach_points']),3 if tag==71 else 1)
+                self.assertEqual(orders.status()['state'],'livre')
+            changed = orders.encode(dict(meta,id='c'*32),self.points)
+            orders.store_map(changed,hashlib.sha256(changed).hexdigest(),select=True)
+            with self.assertRaisesRegex(ValueError, 'mudou'):
+                submit_nearest(candidate,pts)

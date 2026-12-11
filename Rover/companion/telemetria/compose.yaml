@@ -21,6 +21,17 @@ services:
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-20}
     depends_on: [link]
     command: [ros2, launch, mavros, apm.launch, 'fcu_url:=udp://:14555@', 'gcs_url:=${GCS_URL:-udp-b://:14558@:14550}', 'namespace:=/']
+  camera-mavlink:
+    image: rover-companion:mavros
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-20}
+      MAVLINK20: '1'
+    volumes:
+      - ../config:/config:ro
+      - ./camera_mavlink.py:/opt/camera_mavlink.py:ro
+    command: [python, -u, /opt/camera_mavlink.py, --sysid, '${CAMERA_SYSID:-1}']
   camera:
     image: rover-companion:apriltag
     network_mode: host
@@ -47,6 +58,24 @@ services:
       - ../source/python/docking_apriltag:/opt/rover/Rover/python/docking_apriltag:ro
       - ../source/mid360/mapa_web:/opt/rover/Rover/mid360/mapa_web:ro
       - ../../mid360/fast_lio_raspberry/config.yaml:/test/config.yaml:ro
+  externalnav:
+    image: rover-companion:mavros
+    network_mode: host
+    pid: host
+    ipc: host
+    restart: unless-stopped
+    environment:
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-20}
+      LIO_DOMAIN_ID: ${LIO_DOMAIN_ID:-21}
+      LIO_LIDAR_FROM_BASE_FLU_M: ${LIO_LIDAR_FROM_BASE_FLU_M:-0.05 0 0}
+      ROVER_SYSID: ${ROVER_SYSID:-1}
+      FASTDDS_BUILTIN_TRANSPORTS: UDPv4
+      OPENBLAS_NUM_THREADS: '1'
+    volumes:
+      - ../source/mid360/mapa_web:/opt/mapa:ro
+      - ../docking-xy:/data
+      - ../../mid360/fast_lio_raspberry/config.yaml:/lio-config.yaml:ro
+    command: [python, -u, /opt/mapa/fastlio_externalnav.py]
   docking-xy:
     image: rover-companion:mavros
     container_name: rover-docking-xy
@@ -55,6 +84,7 @@ services:
     ipc: host
     restart: unless-stopped
     environment:
+      LIO_DOCK_GATE: ${LIO_DOCK_GATE:-0}
       ROVER_DOCK_CAMERA_URL: ${ROVER_DOCK_CAMERA_URL:-http://192.168.1.5/docker}
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-20}
       FASTDDS_BUILTIN_TRANSPORTS: UDPv4
@@ -63,6 +93,7 @@ services:
     volumes:
       - ../source/mid360/mapa_web:/opt/mapa:ro
       - ../source/python/docking_apriltag:/opt/rover/Rover/python/docking_apriltag:ro
+      - ../config:/config:ro
       - ../docking-xy:/data
     command: [python, -u, /opt/mapa/ordem_xy.py, servir]
   missao-dock:

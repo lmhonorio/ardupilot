@@ -38,6 +38,7 @@ class Controle:
         self.node = node
         self.state = None
         self.phase = 'preparo'
+        self.measuring_final_stop = False
         self.modo_anterior = None
         self.desarmado_em_guided = False
         self.cancelled = None
@@ -71,6 +72,14 @@ class Controle:
         msg = self.state
         if msg is None or not msg.connected or not -.05<=time.time()-stamp(msg)<2.5:
             raise ValueError('Sem estado recente da Cube')
+        if self.phase in ('pedindo_hold', 'hold_do_executor'):
+            # With zero output and an explicit final HOLD, we can still *measure*
+            # the stationary LiDAR pose while the Cube reports MAV_STATE_CRITICAL.
+            passive_critical = self.measuring_final_stop and msg.system_status == 5
+            if (not msg.armed or (msg.system_status >= 5 and not passive_critical) or
+                    msg.mode not in (('GUIDED', 'HOLD') if self.phase == 'pedindo_hold' else ('HOLD',))):
+                raise ValueError('Recuperação cancelada pelo modo, desarmamento ou falha da Cube')
+            return
         conferir_modo(msg.mode,msg.armed,self.phase,self.modo_anterior)
 
     def set_mode(self,name):
@@ -78,9 +87,37 @@ class Controle:
             raise ValueError('Serviço de modo do MAVROS indisponível')
         return self.mode.call_async(SetMode.Request(custom_mode=name))
 
+    def hold_for_recovery(self, *, final_measurement=False):
+        with self.lock:
+            self.velocity(0., 0.)  # also verifies ownership of GUIDED
+            self.measuring_final_stop = final_measurement
+            self.phase = 'pedindo_hold'
+            reply = None
+        end = time.monotonic()+4
+        next_request = 0.
+        while time.monotonic() < end:
+            with self.lock:
+                self.check()
+                if self.state.mode == 'HOLD':
+                    self.phase = 'hold_do_executor'
+                    return
+                # A dropped service reply must not mask an actual HOLD heartbeat.
+                # Retry the terminal request while we still own armed GUIDED.
+                now = time.monotonic()
+                if reply is None or (final_measurement and now >= next_request):
+                    reply = self.set_mode('HOLD')
+                    next_request = now + 1.
+                elif reply.done() and not final_measurement and not reply.result().mode_sent:
+                    raise ValueError('Cube recusou HOLD de recuperação')
+            time.sleep(.04)
+        raise ValueError('HOLD do executor não confirmado')
+
     def request_guided(self, expected_mode=None):
         with self.lock:
             self.check()
+            if self.measuring_final_stop and self.state.system_status >= 5:
+                raise ValueError('Cube em estado crítico durante confirmação da parada')
+            self.measuring_final_stop = False
             if expected_mode is not None and self.state.mode != expected_mode:
                 raise ValueError('Operador mudou o modo antes da transição para GUIDED')
             if self.node.count_publishers('/mavros/setpoint_raw/local')>1 or not self.pub.get_subscription_count():
@@ -119,7 +156,7 @@ class Controle:
     def finish(self, require_hold=False):
         with self.lock:
             # A mode selected by the operator always wins, including in cleanup.
-            if self.phase not in ('controle','transicao') or self.state.mode!='GUIDED':
+            if self.phase not in ('controle','transicao','pedindo_hold') or self.state.mode!='GUIDED':
                 if require_hold and not (self.state.connected and self.state.mode == 'HOLD' and
                                          -.05 <= time.time()-stamp(self.state) < 2.5):
                     raise RuntimeError('Chegada sem confirmação de HOLD pela Cube')

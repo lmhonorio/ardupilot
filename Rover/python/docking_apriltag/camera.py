@@ -1,10 +1,7 @@
 """Bounded MJPEG reader. Receipt time is NOT a sensor exposure timestamp."""
-import json
-import logging
 import threading
 import time
 import urllib.request
-from urllib.parse import urljoin
 import cv2
 import numpy as np
 
@@ -21,57 +18,16 @@ class MjpegCamera:
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
 
-    def control(self, action):
-        url = urljoin(self.config['url'], '/mjpeg/'+action)
-        request = urllib.request.Request(url, data=None if action=='status' else b'')
-        with urllib.request.urlopen(request, timeout=self.config['read_timeout_s']) as response:
-            if action=='status':
-                status = json.loads(response.read(2048))
-                if (type(status.get('clients')) is not int or status['clients'] < 0
-                        or type(status.get('enabled')) is not bool):
-                    raise ValueError('Estado MJPEG inválido')
-                return status
-
-    def release(self):
-        # The phone counts real HTTP readers, including browsers and the PC relay.
-        # Give it time to notice our closed socket before deciding who turns it off.
-        error = None
-        for delay in (.3, .5, 1., 1.):
-            time.sleep(delay)
-            try:
-                status = self.control('status')
-                if not status['enabled']:
-                    return
-                if status['clients'] == 0:
-                    self.control('off')
-                    return
-                error = None
-            except (ValueError, OSError) as exc:
-                error = exc
-        if error:
-            logging.warning('Falha ao liberar o MJPEG: %s', error)
-
     def run(self):
-        managed = self.config.get('manage_stream', True)
-        acquired = False
-        try:
-            while not self.stop.is_set():
-                try:
-                    if managed:
-                        status = self.control('status')
-                        acquired = True
-                        if not status['enabled']:
-                            self.control('on')
-                    if not self.stop.is_set():
-                        self.read_stream()
-                except Exception as error:
-                    with self.lock:
-                        self.frame = None
-                        self.error = str(error)
-                self.stop.wait(self.config['reconnect_s'])
-        finally:
-            if acquired:
-                self.release()
+        # Capture commands own the phone's power, including during reconnection.
+        while not self.stop.is_set():
+            try:
+                self.read_stream()
+            except Exception as error:
+                with self.lock:
+                    self.frame = None
+                    self.error = str(error)
+            self.stop.wait(self.config['reconnect_s'])
 
     def read_stream(self):
         with urllib.request.urlopen(self.config['url'], timeout=self.config['read_timeout_s']) as response:

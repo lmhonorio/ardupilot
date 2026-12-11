@@ -80,6 +80,25 @@ class OrdemXY(unittest.TestCase):
             self.assertEqual(saved['docking'], manifest)
             self.assertEqual(manifest['goal'], [1., 0.])
 
+    def test_salvar_duas_estacoes_no_mesmo_mapa_e_atualizar_uma(self):
+        from servidor import Map
+        live = Map()
+        key = 35
+        with tempfile.TemporaryDirectory() as folder, patch.object(ordem_xy, 'ROOT', Path(folder)):
+            for tag, xy in [(8, [1, 2]), (0, [3, 4]), (8, [5, 6])]:
+                charge = dict(xy=xy, source='manual')
+                stations = live.stations_with_destination(key, tag, charge, None)
+                meta = dict(self.meta, map_id=key, kind='mapa', stable_seconds=10., goal=xy,
+                            tag_id=tag, charging_point=charge, stations=stations)
+                data = ordem_xy.encode(meta, self.map)
+                ordem_xy.store_map(data, hashlib.sha256(data).hexdigest(), replace_wall=True)
+                live.station_map_id, live.stations = key, stations
+            active_key, path = ordem_xy.active_map()
+            self.assertEqual(active_key, key)
+            entries = ordem_xy.map_stations(ordem_xy.decode(path.read_bytes())[0])
+            self.assertEqual({k:s['goal'] for k,s in entries.items()}, {'8':[5, 6], '0':[3, 4]})
+            self.assertEqual(set(live.stations_with_destination(36, 4, charge, None)), {'4'})
+
     def test_entrega_atomica_unica_e_cancelamento(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(ordem_xy, 'ROOT', Path(folder)):
             payload = ordem_xy.encode(self.meta, self.map)
@@ -214,8 +233,15 @@ class OrdemXY(unittest.TestCase):
                 self.assertTrue(done)
                 self.assertEqual([i for i, _ in visited], ([0] if first == 0 else []))
                 self.assertTrue(all(d <= .20 for i,d in visited))
-                self.assertLessEqual(d,.05)
-                self.assertLessEqual(abs(math.remainder(pose[3],2*math.pi)), math.radians(3.))
+                # Braking is referenced to the station plane, also for an oblique arrival.
+                self.assertTrue(-.05 <= pose[0] <= 0.)
+                if first == 0 or y == 0.:
+                    self.assertLessEqual(d,.05)
+                else:
+                    self.assertLess(abs(pose[1]),.03)
+                if d > 0.:
+                    bearing = math.atan2(-pose[1], -pose[0])
+                    self.assertLessEqual(abs(math.remainder(bearing-pose[3],math.tau)), math.radians(3.))
         with self.assertRaisesRegex(ValueError, 'eixo'):
             Percurso([0.,0.], dict(center=[0.,0.,.4], across=[0,-1,0]))
 
@@ -255,6 +281,9 @@ class OrdemXY(unittest.TestCase):
                     disturbed = False
                     for tick in range(650):
                         v,w,_,done = route.step([*xy,0.,yaw], tick*.2)
+                        if route.index == 2:
+                            bearing = math.atan2(goal[1]-xy[1],goal[0]-xy[0])
+                            self.assertAlmostEqual(route.steering_error, math.remainder(bearing-yaw,math.tau))
                         if (xy-goal) @ axis >= -1. and p1_error is None:
                             p1_error = abs((xy-goal) @ left)
                         if not disturbed and (xy-goal) @ axis > -.8:
@@ -270,16 +299,17 @@ class OrdemXY(unittest.TestCase):
                         xy += .2*speed*np.array([math.cos(yaw),math.sin(yaw)])
                     self.assertTrue(done and disturbed)
                     self.assertIsNotNone(route.p2_heading_error_deg)
-                    self.assertLess(p1_error,.02)
+                    # From an offset of 12 cm at 3 m, direct aim leaves ~4 cm at P1.
+                    self.assertLessEqual(p1_error,.12/3.+.005)
                     self.assertLessEqual(math.dist(xy,goal),.05)
-                    self.assertLessEqual(abs(yaw-heading),math.radians(3.))
+                    self.assertLessEqual(abs(route.steering_error),math.radians(3.))
 
     def test_p1_e_referencia_sem_portao_de_passagem(self):
         from localizacao_xy import Percurso
         for side in (-.30,.30):
             route = Percurso([0.,0.], dict(center=[.2,0.,.4], across=[0.,-1.,0.]))
             for i,x in enumerate(np.arange(-1.01,-.69,.01)):
-                yaw = math.atan2(-side,.32)
+                yaw = math.atan2(-side,-x)
                 v,w,d,done = route.step([x,side,0.,yaw],i*.2)
                 self.assertEqual(route.index,2)
                 self.assertEqual(route.stage,'segmento P2 → destino')
@@ -287,27 +317,23 @@ class OrdemXY(unittest.TestCase):
                 self.assertAlmostEqual(d,math.hypot(x,side))
                 self.assertFalse(done)
 
-    def test_meia_velocidade_pelo_raio_xy_do_destino_do_dock(self):
-        from localizacao_xy import Aproximacao, Percurso
+    def test_velocidade_e_penalidade_de_rumo_apos_p2(self):
+        from localizacao_xy import Percurso
         wall = dict(center=[.2, 0., .4], across=[0., -1., 0.])
-        for x, expected in [(-2.,.12),(-1.99,.06)]:
-            path = Percurso([0.,0.],wall)
-            self.assertAlmostEqual(path.step([x,0.,0.,0.],0.)[0],expected)
-        for x, yaw in [(-.5, .1), (-.045, .03), (-.008, .14)]:
-            path = Percurso([0., 0.], wall)
-            path.index = 2
-            path.choose_start = False
-            nominal = Aproximacao([0., 0.], wall['center'], docking=True)
-            pose = [x, 0., 0., yaw]
-            v, w, distance, done = path.step(pose, 0.)
-            nv, nw, nd, complete = nominal.step(pose, 0.)
-            self.assertEqual((w, distance, done), ((nw if abs(x)<=.05 else .5*nw), nd, complete))
-            self.assertGreaterEqual(v, .5*nv)
-            self.assertLessEqual(v, .04)
-            if x == -.008:
-                self.assertEqual(v, 0.)
+        for x, expected in ((-2.,.12),(-1.2,.12),(-.7,.0975),(-.4,.075)):
+            speeds = []
+            for angle in (0.,2.,7.,12.,20.,45.):
+                route = Percurso([0.,0.],wall)
+                v,w,_,_ = route.step([x,0.,0.,math.radians(angle)],0.)
+                speeds.append(v)
+                self.assertLessEqual(abs(w),.45)
+                if angle: self.assertLess(w,0.)
+            self.assertAlmostEqual(speeds[0],expected)
+            self.assertEqual(speeds,sorted(speeds,reverse=True))
+            self.assertLess(speeds[3],.35*expected)
+            self.assertEqual(speeds[-2:],[0.,0.])
 
-    def test_piso_de_avanco_na_pose_em_que_o_rover_travou(self):
+    def test_prioriza_giro_na_pose_em_que_o_rover_travou(self):
         from localizacao_xy import Percurso
         wall = dict(center=[4.61902638, -.30728854, .14], across=[-.03241054, -.99947464, 0.])
         path = Percurso([4.41913145, -.30080643], wall)
@@ -315,10 +341,12 @@ class OrdemXY(unittest.TestCase):
         v, w, distance, _ = path.step(pose, 0.)
         self.assertEqual(path.index, 2)
         self.assertAlmostEqual(distance, math.dist(pose[:2],path.points[-1]))
-        self.assertAlmostEqual(v, .05)
-        self.assertGreater(w, 0.)
+        self.assertLess(v,.01)
+        self.assertGreater(w, .30)
         pose[3] -= math.radians(30.)
-        self.assertEqual(path.step(pose, .1)[0], 0.)
+        self.assertEqual(path.step(pose,.1)[0],0.)
+        pose[3] = math.atan2(path.points[-1][1]-pose[1],path.points[-1][0]-pose[0])
+        self.assertAlmostEqual(path.step(pose,1.)[0],.12)
 
     def test_p2_exige_posicao_e_rumo_estavel_no_eixo(self):
         from localizacao_xy import Percurso
@@ -354,7 +382,7 @@ class OrdemXY(unittest.TestCase):
         path.step([-1.14,0.,0.,0.], 1.)
         self.assertEqual(path.index, 2)
         for t in (1.2, 1.4, 1.6, 1.8, 2.):
-            self.assertFalse(path.step([-.04,0.,0.,0.], t)[3])
+            self.assertEqual(path.step([-.04,0.,0.,0.], t), (0., 0., .04, True))
 
     def test_pulso_calibrado_de_p2_e_frenagem(self):
         import json
@@ -458,14 +486,14 @@ class OrdemXY(unittest.TestCase):
                     pending = deque([(0.,0.)]*delay)
                     speed = turn = 0.
                     for tick in range(300):
-                        v,w,dist,done = ctl.step([x,y,0.,yaw], tick*dt, speed_scale=.5)
+                        v,w,dist,done = ctl.step([x,y,0.,yaw], tick*dt)
                         if tick == 0:
                             self.assertGreaterEqual(v,.03)
                             self.assertLess(side*w,0.)
                         if done:
                             break
-                        self.assertTrue(0. <= v <= .06)
-                        self.assertLessEqual(abs(w),.225)
+                        self.assertTrue(0. <= v <= .12)
+                        self.assertLessEqual(abs(w),.45)
                         self.assertLess(abs(y),.08)
                         pending.append((v,w))
                         v,w = pending.popleft()
@@ -477,13 +505,112 @@ class OrdemXY(unittest.TestCase):
                         y += dt*speed*math.sin(yaw)
                     self.assertTrue(done)
                     self.assertLessEqual(dist,.05)
-                    self.assertLessEqual(abs(yaw),math.radians(3.))
+                    self.assertLessEqual(abs(math.remainder(math.atan2(-y,-x)-yaw,math.tau)),math.radians(3.))
 
-    def test_interceptacao_nao_forca_avanco_fora_da_faixa(self):
+    def test_recaptura_a_linha_sem_portao_de_erro_lateral(self):
         from localizacao_xy import Aproximacao
         for x,y,yaw in [(-.8,.15,5.), (-.8,.058,24.), (-.09,.04,7.)]:
             ctl = Aproximacao([0.,0.], [.20,0.], docking=True)
-            self.assertEqual(ctl.step([x,y,0.,math.radians(yaw)], 0., speed_scale=.5)[0],0.)
+            v,w,_,done = ctl.step([x,y,0.,math.radians(yaw)], 0., speed_scale=.5)
+            if abs(ctl.steering_error) >= math.radians(20.):
+                self.assertEqual(v,0.)
+            else:
+                self.assertGreater(v,0.)
+            self.assertLess(w, 0.)
+            self.assertFalse(done)
+
+    def test_rumo_ao_destino_na_pose_da_interrupcao_com_deriva_e_atraso(self):
+        from collections import deque
+        from localizacao_xy import Percurso
+        goal = np.array([5.21839815,-3.35571753])
+        p2 = np.array([3.16930308,-1.16455132])
+        axis = (goal-p2)/np.linalg.norm(goal-p2)
+        left = np.array([-axis[1],axis[0]])
+        heading = math.atan2(axis[1],axis[0])
+        wall = dict(center=[*(goal+.3*axis),0.], across=[*(-left),0.])
+        recorded = np.array([4.86191175,-2.75077960])
+        for sign in (-1,1):
+            for delay, bias in ((0,0.),(3,.015),(5,.030)):
+                with self.subTest(sign=sign, delay=delay):
+                    route = Percurso(goal,wall,p2_calibration={i:(math.radians(20.),2.5) for i in (-1,1)})
+                    xy = goal + ((recorded-goal)@axis)*axis + sign*((recorded-goal)@left)*left
+                    yaw = heading + sign*(-.76614433-heading)
+                    queue = deque([(0.,0.)]*delay)
+                    speed = turn = 0.
+                    for tick in range(300):
+                        v,w,d,done = route.step([*xy,0.,yaw],tick*.1)
+                        self.assertGreater((goal-xy)@axis,0.)
+                        self.assertLessEqual(abs((xy-goal)@left),.155)
+                        if done:
+                            break
+                        self.assertTrue(0. <= v <= .12)
+                        self.assertLessEqual(abs(w),.45)
+                        queue.append((v,w))
+                        vc,wc = queue.popleft()
+                        speed += .24*((vc if vc>=.024 else 0.)-speed)
+                        measured = wc if abs(wc)>=(.018 if speed>.008 else .30) else 0.
+                        turn += .23*(measured + (sign*bias if speed>.008 else 0.)-turn)
+                        yaw += .1*turn
+                        xy += .1*speed*np.array([math.cos(yaw),math.sin(yaw)])
+                    self.assertTrue(done)
+                    self.assertLessEqual(d,.05)
+                    self.assertLessEqual(abs((xy-goal)@left),.016)
+                    self.assertLessEqual(abs(route.steering_error),math.radians(3.))
+
+    def test_pivo_libera_o_avanco_quando_o_destino_esta_a_frente(self):
+        from localizacao_xy import Percurso
+        route = Percurso([0.,0.],dict(center=[.3,0.,0.],across=[0.,-1.,0.]))
+        pose = [-.69,.15,0.,math.radians(70.)]
+        for tick in range(6):
+            v,w,_,_ = route.step(pose,tick*.1)
+        self.assertTrue(route.arrival.rejoining)
+        self.assertEqual(v,0.)
+        bearing = math.atan2(-pose[1],-pose[0])
+        pose[3] = bearing+math.radians(15.)
+        v,w,_,done = route.step(pose,.6)
+        self.assertTrue(route.arrival.rejoining)
+        self.assertEqual(v,0.)
+        pose[3] = bearing+math.radians(6.)
+        v,w,_,done = route.step(pose,.8)
+        self.assertFalse(route.arrival.rejoining or done)
+        self.assertGreaterEqual(v,.03)
+
+    def test_pose_real_a_29_cm_com_atrito_no_giro_e_atraso(self):
+        from collections import deque
+        from localizacao_xy import Percurso
+        for side in (-1,1):
+            for delay, bias, friction in ((0,0.,.018),(3,.015,.06),(5,.03,.12),
+                                           (4,.02,.26),(4,.02,.35)):
+                with self.subTest(side=side,delay=delay,friction=friction):
+                    path = Percurso([0.,0.],dict(center=[.3,0.,0.],across=[0.,-1.,0.]))
+                    x, y, yaw = -.2495, side*.1551, side*math.radians(1.30)
+                    queue = deque([(0.,0.)]*delay)
+                    speed = rate = 0.
+                    stopped = None
+                    for tick in range(300):
+                        v,w,d,brake = path.step([x,y,0.,yaw],tick*.1)
+                        if tick == 0:
+                            self.assertEqual(v,0.)
+                            self.assertLess(side*w,-.40)
+                        if brake and stopped is None:
+                            stopped = tick
+                            self.assertLessEqual(d,.05)
+                        if stopped is not None:
+                            self.assertEqual((v,w),(0.,0.))
+                        queue.append((v,w))
+                        vc,wc = queue.popleft()
+                        speed += .24*((vc if vc >= .024 else 0.)-speed)
+                        deadband = friction if speed>.008 else max(.30,friction)
+                        turn = wc if abs(wc)>=deadband else 0.
+                        rate += .23*(turn+(side*bias if speed>.008 else 0.)-rate)
+                        yaw += .1*rate
+                        x += .1*speed*math.cos(yaw)
+                        y += .1*speed*math.sin(yaw)
+                        self.assertLessEqual(x,0.)
+                        if stopped is not None and tick-stopped >= 20:
+                            break
+                    self.assertIsNotNone(stopped)
+                    self.assertLessEqual(math.hypot(x,y),.05)
 
     def test_entrada_lenta_com_atrito_e_inercia(self):
         from localizacao_xy import Percurso
@@ -495,7 +622,7 @@ class OrdemXY(unittest.TestCase):
                 for tick in range(1800):
                     v, w, _, done = path.step([x, 0., 0., 0.], tick*dt)
                     self.assertGreaterEqual(v, 0.)
-                    self.assertLessEqual(v, .06)
+                    self.assertLessEqual(v, .12)
                     self.assertEqual(w, 0.)
                     speed += .2*((v if v >= deadband else 0.) - speed)
                     x += dt*speed
@@ -580,33 +707,45 @@ class OrdemXY(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,'fora da tolerância'):
                     control.step([final,0.,0.,0.],3.2)
 
-    def test_chegada_e_hold_exigem_posicao_e_rumo_simultaneos(self):
-        from localizacao_xy import ParadaXY, Aproximacao
-        for x, degrees, accepted in ((.05,3.,True),(.05,-3.,True),(.0501,0.,False),
-                                     (.01,3.01,False),(.01,-3.01,False)):
-            check = ParadaXY(docking=True)
-            yaw = math.radians(degrees)
-            for t in (0.,.4,.8):
-                self.assertFalse(check.observe([0.,x],x,t,yaw))
-            if accepted:
-                self.assertTrue(check.observe([0.,x],x,1.2,yaw))
-            else:
-                with self.assertRaisesRegex(ValueError,'fora da tolerância'):
-                    check.observe([0.,x],x,1.2,yaw)
-        for sign in (-1,1):
-            floor = math.radians(20.)
-            ctl = Aproximacao([0.,0.],[.3,0.],docking=True,
-                              calibration={i:(floor,2.5) for i in (-1,1)})
-            yaw = math.radians(7.)*sign
-            for tick in range(150):
-                v,w,_,done = ctl.step([0.,.035,0.,yaw],tick*.2,speed_scale=.5,motion_yaw=yaw)
-                self.assertEqual(v,0.)
-                if done:
-                    break
-                if abs(w)>=floor:
-                    yaw += .2*.3*w
-            self.assertTrue(done)
-            self.assertLessEqual(abs(yaw),math.radians(3.))
+    def test_frenagem_trava_no_plano_com_erro_lateral_ou_de_rumo(self):
+        from localizacao_xy import Aproximacao
+        for x in (-.02, 0., .08):
+            for side, yaw in ((-.16, -.8), (.035, .12), (.15, .48)):
+                with self.subTest(x=x, side=side, yaw=yaw):
+                    ctl = Aproximacao([0.,0.], [.3,0.], docking=True)
+                    for i, pose_x in enumerate((x, -.11, .03)):
+                        v, w, distance, done = ctl.step([pose_x,side,0.,yaw], i*.2)
+                        self.assertEqual((v,w,done), (0.,0.,True))
+                        self.assertAlmostEqual(distance,math.hypot(pose_x,side))
+
+    def test_freia_antes_do_plano_incluindo_atraso_e_inercia_apos_hold(self):
+        from collections import deque
+        from localizacao_xy import Percurso
+        dt = .05
+        for delay, decel in ((.0,.5),(.35,.30),(.65,.20)):
+            for start in (-.90, -.12):
+                with self.subTest(delay=delay, decel=decel, start=start):
+                    path = Percurso([0.,0.], dict(center=[.3,0.,0.],across=[0.,-1.,0.]))
+                    x = start
+                    speed = 0.
+                    pending = deque([0.]*round(delay/dt))
+                    braking_x = None
+                    for i in range(1400):
+                        v,w,_,done = path.step([x,0.,0.,0.],i*dt)
+                        if done and braking_x is None:
+                            braking_x = x
+                        if braking_x is not None:
+                            self.assertEqual((v,w,done), (0.,0.,True))
+                        pending.append(v)
+                        target = pending.popleft()
+                        speed += min(.4*dt,max(-decel*dt,target-speed))
+                        x += dt*speed
+                        self.assertLessEqual(x,0.)
+                        if done and not any(pending) and speed < .00001:
+                            break
+                    self.assertIsNotNone(braking_x)
+                    self.assertGreater(x,-.06)
+                    self.assertEqual(speed, 0.)
 
     def test_avanco_depois_de_p1_com_margem_para_tracao(self):
         from localizacao_xy import Percurso
@@ -614,7 +753,7 @@ class OrdemXY(unittest.TestCase):
         speeds = [Percurso([0.,0.],wall).step([x,0.,0.,0.],0.)[0]
                   for x in (-1.01,-1.,-.95,-.8,-.75,-.6,-.4)]
         self.assertEqual(speeds,sorted(speeds,reverse=True))
-        self.assertAlmostEqual(speeds[-1],.035)
+        self.assertAlmostEqual(speeds[-1],.075)
         self.assertGreater(speeds[0],speeds[-1])
 
     def test_pose_da_parada_em_p2_agora_libera_segmento(self):
@@ -787,9 +926,9 @@ class OrdemXY(unittest.TestCase):
             plan.waypoints[-1] = Msg(**dict(item,**changes))
             self.assertIsNone(marker(plan))
 
-    def test_guided_enable_final_seleciona_estacao_pela_camera(self):
+    def test_guided_enable_entrega_com_video_opcional(self):
         from types import SimpleNamespace as Msg
-        from missao_tag import marker, matches_handoff, visible_station
+        from missao_tag import marker, matches_handoff
         wp = Msg(command=92, frame=2, param1=1.,param2=0.,param3=0.,param4=0.,
                  x_lat=0.,y_long=0.,z_alt=0.)
         plan = Msg(current_seq=1,waypoints=[Msg(**dict(vars(wp),command=16)),wp])
@@ -805,19 +944,8 @@ class OrdemXY(unittest.TestCase):
         wp.param1=1.
         plan.current_seq=0
         self.assertIsNone(marker(plan))
-        self.assertEqual(visible_station({0:(7.,None,7.),7:(5.,None,9.1)},10.),7)
-        self.assertIsNone(visible_station({0:(7.,None,7.)},10.))
-        with self.assertRaisesRegex(ValueError,'Várias'):
-            visible_station({0:(9.8,None,9.8),7:(9.9,None,9.9)},10.)
-
-    def test_tag_congelada_exige_imobilidade_desde_a_imagem(self):
-        from missao_tag import stationary_window
-        scans = [(i/10.,None,[0.,0.,0.,0.],[0.,0.,0.,1.]) for i in range(41)]
-        self.assertEqual(stationary_window(scans,1.,.5,4.1)[-1][0],4.)
-        for invalid in (scans[7:],scans[:9]+scans[18:],
-                        scans[:20]+[(2.,None,[.08,0.,0.,0.],scans[20][3])]+scans[21:],
-                        scans[:20]+[(2.,None,scans[20][2],[0.,0.,.1,.994987])]+scans[21:]):
-            with self.assertRaises(ValueError):
-                stationary_window(invalid,1.,.5,4.1)
-        with self.assertRaises(ValueError):
-            stationary_window(scans,1.,.5,5.)
+        plan.current_seq = 1
+        plan.waypoints.append(Msg(**dict(vars(wp), command=2501)))
+        self.assertIsNotNone(marker(plan))
+        plan.current_seq = 2
+        self.assertIsNone(marker(plan))

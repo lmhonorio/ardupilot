@@ -48,21 +48,28 @@ def sources():
     # Older installations have only the last order, before the per-station index.
     last = orders.status()
     previous = last.get('id', '')
-    for registry in sorted((orders.ROOT/'mapas').glob('*.xy')):
-        key = orders.map_id(registry.stem)
-        pointer = orders.ROOT/f'referencia-dock-{key}'
-        job = pointer.read_text().strip() if pointer.exists() else previous
-        if re.fullmatch('[0-9a-f]{32}', job):
-            path = orders.ROOT/(job+'.xy')
-            if path.exists():
-                yield key, path
-        yield key, registry
+    try:
+        _, registry = orders.active_map()
+    except ValueError:
+        return
+    if not registry.exists():
+        return
+    key = orders.map_id(registry.stem)
+    pointer = orders.ROOT/f'referencia-dock-{key}'
+    job = pointer.read_text().strip() if pointer.exists() else previous
+    if re.fullmatch('[0-9a-f]{32}', job):
+        path = orders.ROOT/(job+'.xy')
+        if path.exists():
+            yield key, path
+    yield key, registry
 
 
 class DockReference:
-    def __init__(self, path, key):
+    def __init__(self, path, key, *, decoded=None, station=None):
         from servidor import Map
-        m, self.points = orders.decode(path.read_bytes())
+        m, self.points = decoded if decoded is not None else orders.decode(path.read_bytes())
+        if station is not None:
+            m = dict(m, **station)
         if m.get('map_id') != key or m.get('kind') not in ('mapa', 'docking', 'saida'):
             raise ValueError('Sem referência de docking')
         wall = m.get('wall')
@@ -113,6 +120,7 @@ class DockReference:
         m = self.meta
         request = {k: m[k] for k in ('version','collection','frame','map_id','sign','yaw',
                                       'origin','exclusion','wall')}
+        request['tag_id'] = m.get('tag_id', m['map_id'])
         request.update(kind='saida', id=uuid.uuid4().hex, stamp=ts, pose=raw,
                        charging_xy=self.route.charge.tolist(), goal=self.route.points[-1],
                        approach_points=self.route.points)
@@ -150,9 +158,15 @@ class Monitor:
                     cache[idx] = self.cache[idx]
                 else:
                     try:
-                        cache[idx] = DockReference(path, key)
+                        decoded = orders.decode(path.read_bytes())
+                        m = decoded[0]
+                        if m.get('kind') == 'mapa':
+                            cache[idx] = [DockReference(path, key, decoded=decoded, station=st)
+                                          for st in orders.map_stations(m).values() if st.get('wall')]
+                        else:
+                            cache[idx] = [DockReference(path, key, decoded=decoded)]
                     except (KeyError, ValueError):
-                        cache[idx] = None
+                        cache[idx] = []
             self.cache = cache
             self.checked = time.monotonic()
         sample = self.latest
@@ -165,13 +179,14 @@ class Monitor:
                 if points is None:
                     points = cloud_xyz(msg)
                 return points
-            for ref in self.cache.values():
-                if ref is not None:
+            for group in self.cache.values():
+                for ref in group:
                     ref.observe(ts, scan, odom)
         hits = {}
-        for (key, *_), ref in self.cache.items():
-            if ref is not None and ref.docked(time.time()):
-                hits.setdefault(key, ref)  # prefer the entry aligned to the current FAST-LIO session
+        for (key, *_), group in self.cache.items():
+            for ref in group:
+                if ref.docked(time.time()):
+                    hits.setdefault((key, ref.meta.get('tag_id',key)), ref)
         return list(hits.values())
 
 def handoff(refs, node, request, read_state, changes, *, start_mode='AUTO'):

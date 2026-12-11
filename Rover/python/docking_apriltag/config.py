@@ -28,8 +28,6 @@ def load(path, control=False):
     if type(c.get('validated')) is not bool:
         raise ValueError('validated deve ser booleano')
     camera = c['camera']
-    if type(camera.get('manage_stream', True)) is not bool:
-        raise ValueError('camera.manage_stream deve ser booleano')
     u = urlsplit(camera['url'])
     if u.scheme not in ('http', 'https') or not u.hostname:
         raise ValueError('camera.url deve apontar ao servidor HTTP(S) MJPEG')
