@@ -50,6 +50,8 @@ local st = {
   last_tick_ms = 0,
   last_s_out = 0,
   last_nav_idx = nil,
+  -- Last waypoint of the mission: 0 nothing yet, 1 stopped for it, 2 done
+  final_stage = 0,
 }
 YA.st = st
 
@@ -270,6 +272,51 @@ function YA.auto_restart_check()
   end
 end
 
+--[[
+AUTO with the mission finished. The nav index never moves past the last
+waypoint, so triggerOnReachedWaypoint() does not see it reached: without this
+the last waypoint got no alignment, no HOLD and no photo, and every mission
+needed one more waypoint after its last photo.
+-- @return bool - true when the alignment for the last waypoint started
+--]]
+function YA.auto_finished()
+  if st.final_stage == 0 and st.last_nav_idx ~= nil then
+    local item = mission:get_item(st.last_nav_idx)
+    if item and item:command() == 16 then
+      local yaw_target_deg, is_pass_through = decodeYawFromWaypointZ(item:z())
+      if not is_pass_through and yaw_target_deg ~= nil then
+        st.final_stage = 1
+        st.target_rad = math.rad(yaw_target_deg)
+        YA.pid:resetInternalState()
+        st.align_steps = 0
+        st.settle_steps = 0
+        st.last_s_out = 0
+        st.last_tick_ms = 0
+        apply(0, 0)
+        vehicle:set_mode(DRIVING_MODES.STEERING)
+        return true
+      end
+    end
+  end
+  st.final_stage = 2
+  return false
+end
+
+--[[
+AUTO entered again after the stop at the last waypoint (the photo routine, or
+the alignment timeout, gives the vehicle back in AUTO): the mission is over,
+and staying in AUTO would start it again from the first item.
+-- @return bool - true when the mixer must end the mission (MANUAL) now
+--]]
+function YA.auto_after_final()
+  if st.final_stage == 1 then
+    st.final_stage = 2
+    return true
+  end
+  st.final_stage = 0
+  return false
+end
+
 -- AUTO: true when a reached waypoint started an alignment (the mixer stops here)
 function YA.auto_trigger()
   return triggerOnReachedWaypoint()
@@ -404,6 +451,7 @@ end
 function YA.on_disarm_reset()
   YA.reset()
   st.last_nav_idx = nil
+  st.final_stage = 0
 end
 
 -- Armed, every mixer cycle: a mode change ends the sequence or the alignment

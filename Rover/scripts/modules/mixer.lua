@@ -258,11 +258,21 @@ end
 Perform vehicle control in Auto mode
 --]]
 local function autoMode()
+  -- Back in AUTO after the stop at the last waypoint: the mission is over
+  if YA.auto_after_final() then
+    apply(0, 0)
+    vehicle:set_mode(DRIVING_MODES.MANUAL)
+    return
+  end
   YA.auto_restart_check()
 
   -- Controls end of mission
   local mission_state = mission:state()
   if mission_state == MISSION_STATE.FINISHED then
+    -- The last waypoint gets its alignment and HOLD (photos) like the others
+    if YA.auto_finished() then
+      return
+    end
     apply(0, 0)
     vehicle:set_mode(DRIVING_MODES.MANUAL)
     return
