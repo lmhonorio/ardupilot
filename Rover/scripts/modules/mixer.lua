@@ -371,6 +371,8 @@ function MX.step()
   -- Getting radio type
   S.radio_type = S.rc3_reversed:get() or 0
 
+  local aim_heading = YA.take_aim_request()
+
   -- Run not armed routine to guarantee trim values
   if not arming:is_armed() then
     YA.on_disarm()
@@ -446,6 +448,10 @@ function MX.step()
     internalControl()
     return mixerPeriod()
   elseif vehicle_mode == DRIVING_MODES.HOLD or vehicle_mode == DRIVING_MODES.GUIDED then
+    -- The photo routine may ask for another heading (AIM_TURN)
+    if vehicle_mode == DRIVING_MODES.HOLD and YA.start_aim_turn(aim_heading) then
+      return modePeriod(200)
+    end
     -- Make the vehicle stop
     apply(0, 0)
     return modePeriod(200)

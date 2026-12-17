@@ -4,7 +4,10 @@ Yaw alignment: rotate in place to a heading with the steering PI.
 Used by
   - AUTO: a NAV_WAYPOINT whose altitude (z) holds a heading in degrees stops
     the rover there and turns it in STEERING mode (z = -1 passes through);
-  - the yaw tune's verification sequence (0, 90, 180, 270, 360 deg).
+  - the yaw tune's verification sequence (0, 90, 180, 270, 360 deg);
+  - AIM_TURN = 1: the photo routine, with the rover stopped in HOLD after an
+    alignment, asks for another heading in AIM_HDG when the gimbal cannot reach
+    the target. Same turn, and back to HOLD.
 Gains: SCR_USER2 (P) and SCR_USER3 (I) times YAWT_GAIN_MULT.
 --]]
 if ... == nil then
@@ -52,6 +55,10 @@ local st = {
   last_nav_idx = nil,
   -- Last waypoint of the mission: 0 nothing yet, 1 stopped for it, 2 done
   final_stage = 0,
+  -- The turn under way was asked for by the photo routine (AIM_HDG)
+  aim_turn = false,
+  -- The present HOLD follows an alignment: only then AIM_HDG may turn the rover
+  hold_after_align = false,
 }
 YA.st = st
 
@@ -87,6 +94,30 @@ assert(param:add_param(YA.PARAM_TABLE_KEY, 7, 'TIMEOUT', YA.YAW_SEQUENCE_DEFAULT
 local yaw_timeout_param = Parameter()
 assert(yaw_timeout_param:init('YAWT_TIMEOUT'), 'could not bind YAWT_TIMEOUT parameter')
 
+--[[
+  // @Param: AIM_TURN
+  // @DisplayName: Turn the rover for a photo
+  // @Description: Lets the photo routine turn the stopped rover when the gimbal cannot reach the target. 0: never, the photo is aimed as close as the gimbal gets. 1: turn
+  // @Values: 0:Disabled,1:Enabled
+  // @User: Standard
+--]]
+YA.AIM_TABLE_KEY = 21
+assert(param:add_table(YA.AIM_TABLE_KEY, 'AIM_', 2), 'could not add AIM_ parameter table')
+assert(param:add_param(YA.AIM_TABLE_KEY, 1, 'TURN', 0), 'could not add AIM_TURN parameter')
+--[[
+  // @Param: AIM_HDG
+  // @DisplayName: Heading asked for by the photo routine
+  // @Description: Written by the photo routine, not by hand. Read once and set back to -1. 360 is north
+  // @Units: deg
+  // @Range: -1 360
+  // @User: Advanced
+--]]
+assert(param:add_param(YA.AIM_TABLE_KEY, 2, 'HDG', -1), 'could not add AIM_HDG parameter')
+local aim_turn_param = Parameter()
+assert(aim_turn_param:init('AIM_TURN'), 'could not bind AIM_TURN parameter')
+local aim_hdg_param = Parameter()
+assert(aim_hdg_param:init('AIM_HDG'), 'could not bind AIM_HDG parameter')
+
 function YA.gain_multiplier()
   return math.max(0.1, math.min(10000, yaw_gain_multiplier_param:get()))
 end
@@ -109,6 +140,7 @@ Reset the yaw control state
 --]]
 function YA.reset()
   st.target_rad = nil
+  st.aim_turn = false
   st.sequence_pause_start = nil
   st.align_steps = 0
   st.settle_steps = 0
@@ -323,6 +355,44 @@ function YA.auto_trigger()
 end
 
 --[[
+The heading the photo routine asked for, or nil. Called every mixer cycle, also
+disarmed: a request is dropped at once when it cannot be served, so it never
+turns the rover later.
+--]]
+function YA.take_aim_request()
+  local heading = aim_hdg_param:get()
+  if heading == nil or heading == -1 then
+    return nil
+  end
+  aim_hdg_param:set(-1)
+  if heading >= 0 and heading <= 360 then -- false for NaN
+    return heading
+  end
+  return nil
+end
+
+--[[
+HOLD: turn to the heading asked for by the photo routine
+-- @return bool - true when the turn started
+--]]
+function YA.start_aim_turn(heading)
+  if heading == nil or not st.hold_after_align or (aim_turn_param:get() or 0) < 1 then
+    return false
+  end
+  YA.reset()
+  st.target_rad = math.rad(funcs:mapTo360(heading))
+  st.aim_turn = true
+  st.last_yaw_align_log_ms = 0
+  apply(0, 0)
+  if not vehicle:set_mode(DRIVING_MODES.STEERING) then
+    YA.reset()
+    return false
+  end
+  gcs:send_text(MAV_SEVERITY.INFO, string.format("Foto: girando o rover para %.0f graus", heading))
+  return true
+end
+
+--[[
 STEERING mode: turn in place to the target heading
 --]]
 function YA.steering_mode()
@@ -372,9 +442,16 @@ function YA.steering_mode()
       return
     end
   elseif st.align_steps >= math.floor(YAW_ALIGN_TIMEOUT_MS / YA.UPDATE_PERIOD_MS) then
+    local aim_turn = st.aim_turn
     apply(0, 0)
     YA.reset()
-    vehicle:set_mode(DRIVING_MODES.AUTO)
+    if aim_turn then
+      -- The photos of this waypoint are still to be taken: give it back in HOLD
+      gcs:send_text(MAV_SEVERITY.WARNING, "Foto: o rover nao completou o giro")
+      vehicle:set_mode(DRIVING_MODES.HOLD)
+    else
+      vehicle:set_mode(DRIVING_MODES.AUTO)
+    end
     return
   else
     st.align_steps = st.align_steps + 1
@@ -407,6 +484,7 @@ function YA.steering_mode()
     else
       -- Set HOLD mode so the vehicle stops for the external ROS photo routine
       YA.reset()
+      st.hold_after_align = true
       vehicle:set_mode(DRIVING_MODES.HOLD)
     end
     return
@@ -452,10 +530,14 @@ function YA.on_disarm_reset()
   YA.reset()
   st.last_nav_idx = nil
   st.final_stage = 0
+  st.hold_after_align = false
 end
 
 -- Armed, every mixer cycle: a mode change ends the sequence or the alignment
 function YA.check_mode(vehicle_mode)
+  if vehicle_mode ~= DRIVING_MODES.HOLD and vehicle_mode ~= DRIVING_MODES.STEERING then
+    st.hold_after_align = false
+  end
   if st.sequence_active and vehicle_mode ~= DRIVING_MODES.STEERING then
     st.sequence_active = false
     st.sequence_index = 0

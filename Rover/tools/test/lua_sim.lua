@@ -6,7 +6,7 @@ Offline simulator for the Rover Lua scripts (ArduPilot scripting API mock).
 Runs each top-level script in its own environment, like ArduPilot, with
 require() loading <scripts_dir>/modules/<name>.lua into that environment.
 Scenario "can" drives the CAN path (four simulated C620 + M3508 wheels),
-"pwm" the PWM path. The trace file lists GCS text, CAN current frames,
+"pwm" the PWM path, "aim" the turns the photo routine asks for (AIM_TURN). The trace file lists GCS text, CAN current frames,
 PWM overrides and saved parameters with the simulated time, so two versions
 of the scripts can be compared line by line.
 
@@ -89,6 +89,9 @@ for k, v in pairs(INITIAL) do
 end
 if SCENARIO == "pwm" then
   SAVED.ESC_CAN = 0
+end
+if SCENARIO == "aim" then
+  PV.SCR_USER2, PV.SCR_USER3 = 0.2, 0.0153 -- yaw gains of the rover
 end
 if SCENARIO == "tc0" then
   SAVED.ESC_TC = 0
@@ -281,6 +284,10 @@ local function plant_step(dt)
   local r = (W[2].rpm + W[3].rpm) / 2
   V.speed = -(l + r) / 2 * 0.0125 -- m/s
   V.yaw_rate = (r - l) * 0.012     -- rad/s
+  -- This body turns against the command, so an alignment never ends. The other
+  -- scenarios keep it (their traces are compared between versions); "aim" needs
+  -- alignments that end, as they do on the rover.
+  if SCENARIO == "aim" then V.yaw_rate = -V.yaw_rate end
   V.yaw = V.yaw + V.yaw_rate * dt
   while V.yaw > math.pi do V.yaw = V.yaw - 2 * math.pi end
   while V.yaw < -math.pi do V.yaw = V.yaw + 2 * math.pi end
@@ -343,6 +350,7 @@ api.vehicle = {
   end,
   get_steering_and_throttle = function() return V.str_out, V.thr_out end,
   get_wp_crosstrack_error_m = function() return 0.1 end,
+  get_wp_distance_m = function() return 5 end,
 }
 api.SRV_Channels = {
   set_output_pwm_chan_timeout = function(_, ch, pwm, timeout)
@@ -568,9 +576,58 @@ local function traction_scenario()
   scenario_end = 20000
 end
 
+-- Turns asked for by the photo routine (AIM_HDG), allowed and refused
+local function aim_scenario()
+  local function ask(heading) return function()
+    trace("ASK %g", heading)
+    PV.AIM_HDG = heading
+  end end
+  local function report(label) return function()
+    trace("CHECK %s mode=%d yaw=%.1f hdg=%g", label, V.mode, math.deg(V.yaw) % 360, PV.AIM_HDG)
+  end end
+  at(5000, ask(200)) -- disarmed: dropped
+  at(6000, function()
+    V.armed = true
+    V.mode = MODE.HOLD
+    PV.AIM_TURN = 1
+  end)
+  at(6500, ask(200)) -- a HOLD that is not after an alignment
+  at(9000, report("operator_hold"))
+  at(10000, function()
+    V.items = { [1] = { 16, -1 }, [2] = { 16, 90 }, [3] = { 16, -1 } }
+    V.nav_idx = 2
+    V.mode = MODE.AUTO
+  end)
+  at(11000, function() V.nav_idx = 3 end)
+  at(25000, report("aligned"))
+  at(25500, function() PV.AIM_TURN = 0 end)
+  at(26000, ask(130))
+  at(29000, report("disabled"))
+  at(29500, function() PV.AIM_TURN = 1 end)
+  at(30000, ask(130))
+  at(44000, report("turned"))
+  at(45000, ask(360))
+  at(60000, report("north"))
+  at(61000, ask(500))
+  at(63000, report("invalid"))
+  at(64000, ask(180)) -- the wheels do not move: time out back to HOLD
+  at(64010, function() KV = { 0, 0, 0, 0 } end)
+  at(82000, report("stuck"))
+  at(82500, function() KV = { 30, 34, 28, 32 } end)
+  at(83000, ask(180)) -- the pilot takes over in the middle of the turn
+  at(83600, function() V.mode = MODE.MANUAL end)
+  at(86000, report("pilot"))
+  at(86500, function() V.mode = MODE.HOLD end)
+  at(87000, ask(90)) -- HOLD set by the pilot
+  at(90000, report("pilot_hold"))
+  scenario_end = 90500
+end
+
 local TRACTION = SCENARIO == "tc" or SCENARIO == "tc0"
 if TRACTION then
   traction_scenario()
+elseif SCENARIO == "aim" then
+  aim_scenario()
 else
   main_scenario()
 end
