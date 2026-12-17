@@ -307,7 +307,9 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                     if not -.1 <= time.time()-ts < .55:
                         raise ValueError('Varredura atrasada')
                     previous_correction = registration.correction.copy()
-                    measured, residual = registration.match(cloud_xyz(scan) * flip, raw, meta['exclusion'])
+                    measured, residual = registration.track(
+                        cloud_xyz(scan) * flip, raw, meta['exclusion'],
+                        tag_registered=docking and meta.get('registration_source') == 'apriltag_lidar')
                     if time.time()-ts > .55:
                         registration.correction = previous_correction
                         raise ValueError('Registro atrasado')
@@ -380,6 +382,21 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                                     stopped_observations = StableFix()
                                 terminal_result = result
                                 if stopped_observations.observe(ts, raw, measured):
+                                    terminal = inside or final_retried or dock_needs_hold(measured)
+                                    if terminal:
+                                        def em_hold():
+                                            with ctl.lock:
+                                                state = ctl.state
+                                                return (state.connected and state.mode == 'HOLD' and not cancelled()
+                                                        and -.05 <= time.time()-stamp(state) < 2.5)
+                                        try:
+                                            from medicao_final_dock import medir_apos_hold
+                                            result['medicao_tag2'] = medir_apos_hold(
+                                                node, meta, em_hold, ROOT/'evidencias_docking'/'logsdedocking.txt')
+                                        except Exception as exc:
+                                            # Optical evidence is independent of the confirmed physical arrival.
+                                            result['erro_log_tag2'] = str(exc)
+                                            node.get_logger().error(f'Falha ao registrar distância da tag 2: {exc}')
                                     if inside:
                                         return dict(result, stage='parada final em HOLD', hold_confirmed=True,
                                                     final_pose_stable=True, recovering=False, checking_final_hold=False,
@@ -387,12 +404,22 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                                                     message='HOLD e repouso até 5 cm do destino confirmados pelo FAST-LIO')
                                     if final_retried or dock_needs_hold(measured):
                                         update(**dict(result, hold_confirmed=True, final_pose_stable=True,
-                                                      checking_final_hold=False, stage='parada fora do destino'))
+                                                      checking_final_hold=False, stage='parada fora do destino', terminal_precision_miss=True))
                                         raise ValueError(f"HOLD fora do raio de 5 cm: erro X,Y {result['xy_error_cm']:.1f} cm")
                                     final_retried = True
                                     stopped_observations = StableFix()
                                     recover('Parada antes do destino. Revalidando a posição para a aproximação final.')
-                            elif hold_check.observe(pose[:2], result['distance'], ts, yaw_error):
+                            else:
+                                if exiting:
+                                    if not stopped_observations.observe(ts, raw, measured):
+                                        continue
+                                    if result['distance'] > hold_check.radius or abs(yaw_error) > hold_check.yaw_tolerance:
+                                        update(**dict(result, hold_confirmed=True, final_pose_stable=True,
+                                                      terminal_precision_miss=True))
+                                        raise ValueError(f"Parada fora da tolerância: erro X,Y {result['distance']:.3f} m, "
+                                                         f"erro de rumo {math.degrees(yaw_error):+.1f}°")
+                                elif not hold_check.observe(pose[:2], result['distance'], ts, yaw_error):
+                                    continue
                                 message = ('Saída em ré concluída 1 m além de P2' if exiting else
                                            'Parada confirmada no destino do MID360')
                                 return dict(result, message=message)
@@ -425,6 +452,14 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                         source.publish_fix(ts)
                         result['externalnav_ready'] = True
                     started_exit = exiting
+                    if exiting and approach.brake_at_exit(measured, ts):
+                        update(**dict(result, checking_final_hold=True, speed_command_m_s=0.,
+                                      yaw_rate_command_rad_s=0., stage='frenagem final da ré'))
+                        ctl.hold_for_recovery(final_measurement=True)
+                        hold_since = time.time()
+                        hold_start_monotonic = time.monotonic()
+                        v = w = 0.
+                        continue
                     previous_stage = approach.stage
                     if docking:
                         v, w, distance, done = approach.step(pose, ts, motion_yaw=raw[3])

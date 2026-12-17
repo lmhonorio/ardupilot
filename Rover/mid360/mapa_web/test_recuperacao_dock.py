@@ -120,7 +120,7 @@ class Recovery(TestCase):
             model.assert_not_called()
         self.assertEqual(self.events, ['HOLD','GUIDED','HOLD'])
         self.assertTrue(r['hold_confirmed'] and r['final_pose_stable'])
-        self.assertLessEqual(r['distance'],.05)
+        self.assertLessEqual(r['distance'],.02)
         self.assertTrue(any(s.get('resume_count')==1 for s in self.reports))
         self.assertEqual(r['pose'], r['registered_pose'])
         self.assertFalse(r['motion_filter_active'])
@@ -150,9 +150,9 @@ class Recovery(TestCase):
             self.assertEqual(r['pose'], r['registered_pose'])
 
     def test_parada_terminal_sem_retomada(self):
-        r = self.run_job(goal=.044)
+        r = self.run_job(goal=.012)
         self.assertEqual(self.events, ['HOLD'])
-        self.assertLessEqual(r['distance'], .05)
+        self.assertLessEqual(r['distance'], .02)
         self.assertTrue(r['hold_confirmed'])
 
     def test_sem_confirmacao_da_cube_so_sai_comando_zero(self):
@@ -165,7 +165,7 @@ class Recovery(TestCase):
         self.assertTrue(any(r.get('externalnav_ready') is False for r in self.reports))
         self.assertTrue(any(r.get('externalnav_ready') and r.get('speed_command_m_s', 0.) > 0.
                             for r in self.reports))
-        self.assertLessEqual(result['distance'], .05)
+        self.assertLessEqual(result['distance'], .02)
         self.assertEqual(self.events, ['HOLD'])
 
     def test_alerta_ekf_permite_confirmar_o_hold_final_pelo_lidar(self):
@@ -174,7 +174,7 @@ class Recovery(TestCase):
                 mock.patch('externalnav_dock.DockSource') as gate:
             gate.return_value.ready.return_value = True
             result = self.run_job(intervention='ekf_critico',outage=False)
-        self.assertLessEqual(result['distance'], .05)
+        self.assertLessEqual(result['distance'], .02)
         self.assertEqual(self.events, ['HOLD'])
         gate.return_value.publish_fix.assert_called()
 
@@ -187,20 +187,20 @@ class Recovery(TestCase):
 
     def test_plano_alcancado_fora_do_disco_interrompe_em_hold(self):
         with self.assertRaisesRegex(ValueError, 'fora do raio de 5 cm'):
-            self.run_job(goal=.02, outage=False, intervention='erro_residual')
+            self.run_job(goal=.005, outage=False, intervention='erro_residual')
         self.assertEqual(self.events,['HOLD'])
         self.assertTrue(all(v==0. and w==0. for v,w in self.commands))
 
     def test_perda_de_lidar_apos_hold_nao_confirma_chegada(self):
         with self.assertRaisesRegex(ValueError, 'não confirmou repouso'):
-            self.run_job(goal=.02, outage=False, intervention='perda_final')
+            self.run_job(goal=.005, outage=False, intervention='perda_final')
         self.assertEqual(self.events,['HOLD'])
 
     def test_revalida_e_corrige_se_recuar_para_fora_dos_cinco_cm(self):
         result = self.run_job(goal=.36, outage=False, intervention='recuo_uma_vez')
         self.assertEqual(self.events,['HOLD','GUIDED','HOLD'])
         self.assertTrue(result['final_pose_stable'])
-        self.assertLessEqual(result['distance'], .05)
+        self.assertLessEqual(result['distance'], .02)
 
     def test_recuo_repetido_termina_com_falha_em_hold(self):
         with self.assertRaisesRegex(ValueError, 'fora do raio de 5 cm'):
@@ -208,17 +208,17 @@ class Recovery(TestCase):
         self.assertEqual(self.events,['HOLD','GUIDED','HOLD'])
 
     def test_repete_hold_e_confirma_pelo_heartbeat(self):
-        r = self.run_job(goal=.02, outage=False, intervention='hold_ignorado')
+        r = self.run_job(goal=.005, outage=False, intervention='hold_ignorado')
         self.assertEqual(self.events,['HOLD','HOLD'])
         self.assertTrue(r['hold_confirmed'])
 
     def test_hold_recusado_nao_declara_chegada(self):
         with self.assertRaisesRegex((RuntimeError,ValueError),'HOLD|GUIDED'):
-            self.run_job(goal=.02, outage=False, intervention='hold_recusado')
+            self.run_job(goal=.005, outage=False, intervention='hold_recusado')
         self.assertTrue(all(mode=='HOLD' for mode in self.events))
 
     def test_chegada_sem_tolerancia_de_rumo(self):
-        r = self.run_job(goal=.04, outage=False)
+        r = self.run_job(goal=.012, outage=False)
         self.assertEqual(self.events,['HOLD'])
         self.assertEqual(r['arrival_tolerance_m'],.05)
 

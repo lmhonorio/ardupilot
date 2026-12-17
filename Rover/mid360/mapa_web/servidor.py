@@ -520,6 +520,8 @@ def main():
     stream_ok = False
     from mapa_salvo import MapSelection, SavedViews
     saved_views = SavedViews(folder, live)
+    from localizacao_apriltag import CameraLocalizer
+    visual = CameraLocalizer(folder, args.config_apriltag, os.environ.get('ROVER_CAMERA_URL'))
     restart_requested = threading.Event()
     tag_busy = False
     operation = ''
@@ -595,16 +597,27 @@ def main():
                     overlay['destination'][:2] = goal or docking_points(None, overlay['wall'])[-1]
                 self.send(json.dumps(data).encode(), 'application/json')
             elif re.fullmatch(r'/localizar/[0-9]{8}-[0-9]{6}-[0-9a-f]{8}(?:-id-[0-9]{1,6})?', path):
+                name = path.split('/')[-1]
+                selected = selection.view()
+                revision = selected['revision']
                 try:
                     if not has_live_data():
-                        raise ValueError('MapScan aguarda dados atuais da Raspberry.')
-                    result = saved_views.locate(path.split('/')[-1], selection.view()['revision'])
+                        raise ValueError('Aguardando dados atuais do FAST-LIO.')
+                    result = saved_views.locate(name, revision)
                     if not has_live_data():
-                        raise ValueError('Sem comunicação recente com o rover.')
-                    self.send(json.dumps(result,allow_nan=False).encode(), 'application/json')
+                        raise ValueError('Sem varredura recente do FAST-LIO.')
                 except (ValueError, OSError, IndexError) as exc:
-                    self.send(json.dumps(dict(pose=None, trail=[], message=str(exc))).encode(),
-                              'application/json')
+                    result = dict(pose=None, trail=[], message=str(exc))
+                if (not args.offline and result['pose'] is None and selected['name']==name
+                        and not selected.get('live')):
+                    optical = visual.locate(name, revision, live.collection)
+                    if optical['pose'] is None:
+                        result['message'] += ' Câmera: '+optical['message']
+                    else:
+                        result = optical
+                        if has_live_data():
+                            saved_views.suggest_camera_pose(name, revision, optical['collection'], optical['pose'])
+                self.send(json.dumps(result,allow_nan=False).encode(), 'application/json')
             elif path == '/live':
                 with nav.lock, live.lock:
                     expected = self.headers.get('X-Rover-Collection', live.collection)
@@ -1152,6 +1165,7 @@ def main():
         pass
     finally:
         stop.set()
+        visual.close()
         selection.close()
         nav.close()
         if worker:

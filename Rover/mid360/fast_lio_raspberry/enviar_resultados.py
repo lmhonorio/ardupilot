@@ -15,6 +15,81 @@ from rclpy.serialization import serialize_message
 from sensor_msgs.msg import PointCloud2
 
 
+def send_web():
+    """Mantém só o último par FAST-LIO enquanto o PC lê o lote anterior."""
+    from message_filters import Subscriber, TimeSynchronizer
+
+    rclpy.init()
+    node = rclpy.create_node('lio_pi_visual_source')
+    latest_pair = latest_path = None
+    want_path = waiting_ack = False
+
+    def pair(cloud, odom):
+        nonlocal latest_pair
+        latest_pair = cloud, odom
+
+    def path(msg):
+        nonlocal latest_path
+        latest_path = msg
+
+    def write_message(channel, msg):
+        raw = serialize_message(msg)
+        if len(raw) > 16 * 1024 * 1024:
+            raise ValueError('Resultado excede limite do transporte visual')
+        packed = zlib.compress(raw, 1)
+        out.write(struct.pack('!BI', channel, len(packed)))
+        out.write(packed)
+
+    cloud_sub = Subscriber(node, PointCloud2, '/lio_pi/cloud_registered', qos_profile=qos_profile_sensor_data)
+    odom_sub = Subscriber(node, Odometry, '/lio_pi/odometry', qos_profile=qos_profile_sensor_data)
+    sync = TimeSynchronizer([cloud_sub, odom_sub], 5)
+    sync.registerCallback(pair)
+    node.create_subscription(Path, '/lio_pi/path', path, qos_profile_sensor_data)
+    out = sys.stdout.buffer
+    last_client = last_send = time.monotonic()
+    next_cloud = next_path = 0.
+    try:
+        out.write(b'LIOPIw02')
+        out.flush()
+        while rclpy.ok():
+            rclpy.spin_once(node, timeout_sec=.025)
+            now = time.monotonic()
+            if select.select([0], [], [], 0)[0]:
+                data = os.read(0, 1024)
+                if not data:
+                    break
+                last_client = now
+                for byte in data:
+                    if byte in b'AP':
+                        waiting_ack = False
+                        want_path = byte == ord('P')
+            if now - last_client > 12 or now - last_send > 30:
+                break
+            if waiting_ack or latest_pair is None:
+                continue
+            cloud, odom = latest_pair
+            latest_pair = None
+            write_message(2, odom)
+            if now >= next_cloud:
+                write_message(1, cloud)
+                next_cloud = now + .32
+            if want_path and latest_path is not None and now >= next_path:
+                latest_path.poses = latest_path.poses[-3000:]
+                write_message(3, latest_path)
+                latest_path = None
+                next_path = now + 1
+            out.write(struct.pack('!BI', 0, 0))
+            out.flush()
+            waiting_ack = True
+            last_send = now
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass
+    finally:
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
 def main():
     rclpy.init()
     node = rclpy.create_node('lio_pi_visual_source')
@@ -106,4 +181,7 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    if '--mapa-web' in sys.argv and '--confirmar-lote' in sys.argv:
+        send_web()
+    else:
+        main()

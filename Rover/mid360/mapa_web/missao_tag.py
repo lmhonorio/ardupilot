@@ -1,4 +1,6 @@
 """Docking embarcado por item de missão, com suporte ao ciclo de ensaio do QGC."""
+from collections import deque
+from contextlib import ExitStack
 import hashlib
 import json
 import math
@@ -94,34 +96,67 @@ def nearest_order(monitor, still_active, *, required_tag=None):
     flip = np.array([1,saved['sign'],saved['sign']], dtype=np.float32)
     deadline = time.monotonic()+20
     reason = 'Aguardando nuvem e odometria recentes do FAST-LIO'
-    while time.monotonic() < deadline and still_active():
-        sample = monitor.latest
-        if sample is None or sample[0] == reference.stamp or not -.1 <= time.time()-sample[0] < .55:
-            time.sleep(.04)
-            continue
-        ts, scan, odom = sample
-        raw = live.lidar_pose(odom)
-        if raw is None:
-            time.sleep(.04)
-            continue
-        fix = reference.locate((ts, cloud_xyz(scan)*flip, raw), live.collection, [])
-        if fix['pose'] is None:
-            reason = fix['message']
-            continue
-        station = min(stations.values(), key=lambda s: (math.dist(fix['pose'][:2], s['goal']), s['tag_id']))
-        if required_tag is not None and station['tag_id'] != required_tag:
-            raise ValueError(f"A estação mais próxima é {station['tag_id']}, esperada {required_tag}")
-        origin, inverse = reference.inverse_frame()
-        local = reference.station_layer()[str(station['tag_id'])]
-        meta = dict(version=1, id=uuid.uuid4().hex, kind='docking', collection=live.collection,
-                    frame='camera_init', stamp=ts, pose=raw, map_id=key, tag_id=station['tag_id'],
-                    localization='fast_lio_map', sign=saved['sign'], origin=saved['origin'],
-                    yaw=saved['yaw'], exclusion=saved['exclusion'], reference_sha256=digest,
-                    wall=local['wall'], wall_center=(local['wall'] or {}).get('center'),
-                    goal=local['goal'], approach_points=local['approach_points'],
-                    home_gps=(local.get('charging_point') or {}).get('gps'))
-        if -.1 <= time.time()-ts < .55 and still_active():
-            return meta, (cloud-origin) @ inverse
+    camera = None
+    lost = False
+    last_camera = -math.inf
+    visual_reason = ''
+    history = deque(maxlen=100)
+    with ExitStack() as resources:
+        while time.monotonic() < deadline and still_active():
+            sample = monitor.latest
+            if sample is None:
+                time.sleep(.04)
+                continue
+            ts, scan, odom = sample
+            age = time.time()-ts
+            if not -.1 <= age < .55:
+                reason = f'Nuvem e odometria fora de sincronia com a Raspberry (idade {age:.2f} s)'
+                time.sleep(.04)
+                continue
+            if ts == reference.stamp:
+                time.sleep(.04)
+                continue
+            raw = live.lidar_pose(odom)
+            if raw is None:
+                time.sleep(.04)
+                continue
+            history.append((ts, raw))
+            if (lost and not reference.count and not reference.visual_prior
+                    and time.monotonic()-last_camera > .20):
+                from localizacao_apriltag import CameraLocalizer
+                if camera is None:
+                    camera = CameraLocalizer(None, '/config/docking_apriltag.yaml', None)
+                    resources.callback(camera.close)
+                optical = camera.locate(key, digest, live.collection, track=reference.track)
+                last_camera = time.monotonic()
+                visual_reason = optical['message']
+                if optical['pose'] is not None:
+                    if reference.suggest_camera_pose(ts, raw, history, optical['pose']):
+                        visual_reason = f"AprilTag {optical['tag_id']} observado; confirmando pelo LiDAR"
+                    else:
+                        visual_reason = 'Aguardando 1 s de repouso para usar o AprilTag'
+            fix = reference.locate((ts, cloud_xyz(scan)*flip, raw), live.collection, [])
+            if fix['pose'] is None:
+                reason = fix['message']
+                lost = True
+                if visual_reason:
+                    reason += ' · ' + visual_reason
+                continue
+            station = min(stations.values(), key=lambda s: (math.dist(fix['pose'][:2], s['goal']), s['tag_id']))
+            if required_tag is not None and station['tag_id'] != required_tag:
+                raise ValueError(f"A estação mais próxima é {station['tag_id']}, esperada {required_tag}")
+            origin, inverse = reference.inverse_frame()
+            local = reference.station_layer()[str(station['tag_id'])]
+            meta = dict(version=1, id=uuid.uuid4().hex, kind='docking', collection=live.collection,
+                        frame='camera_init', stamp=ts, pose=raw, map_id=key, tag_id=station['tag_id'],
+                        registration_source=fix['source'], map_pose=fix['pose'], registration_residual_m=fix['residual'],
+                        localization='fast_lio_map', sign=saved['sign'], origin=saved['origin'],
+                        yaw=saved['yaw'], exclusion=saved['exclusion'], reference_sha256=digest,
+                        wall=local['wall'], wall_center=(local['wall'] or {}).get('center'),
+                        goal=local['goal'], approach_points=local['approach_points'],
+                        home_gps=(local.get('charging_point') or {}).get('gps'))
+            if -.1 <= time.time()-ts < .55 and still_active():
+                return meta, (cloud-origin) @ inverse
     raise ValueError(reason if still_active() else 'Comando de missão deixou de estar ativo')
 
 
@@ -166,7 +201,8 @@ def main(check_id=None, *, dispatch=False, collection=None):
                 print(json.dumps(submit_nearest(meta, points)), flush=True)
             else:
                 print(json.dumps(dict(map_id=meta['map_id'], tag_id=meta['tag_id'], goal=meta['goal'],
-                                      pose=meta['pose'], distance=math.dist(meta['pose'][:2],meta['goal']))), flush=True)
+                                      source=meta['registration_source'], pose=meta['pose'], map_pose=meta['map_pose'],
+                                      residual_m=meta['registration_residual_m'], distance=math.dist(meta['pose'][:2],meta['goal']))), flush=True)
             return
         from mavros_msgs.srv import SetMode
         from saida_dock import AutoEdge, Monitor
@@ -300,7 +336,8 @@ def _manage(node, feed, monitor, edge, mode_client):
             if active():
                 job = submit_nearest(dict(seen,mission_token=token), points, retry_claim=retry_claim)
                 retry_from = None
-                node.get_logger().info(f"Docking da missão entregue: mapa {seen['map_id']}, estação {seen['tag_id']}")
+                node.get_logger().info(f"Docking da missão entregue: mapa {seen['map_id']}, "
+                                       f"estação {seen['tag_id']}, localização {seen['registration_source']}")
                 if controller:
                     controller.run(job['id'], seen['tag_id'], initial[1])
         except (RuntimeError, ValueError, OSError) as exc:

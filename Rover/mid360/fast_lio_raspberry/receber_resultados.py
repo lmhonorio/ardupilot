@@ -33,7 +33,7 @@ def main():
            '-o', 'ServerAliveCountMax=2', a.remote,
            'docker exec -i rover-mid360-fastlio /opt/rover/Rover/companion/entrypoint.sh python /test/enviar_resultados.py --acompanhar-cliente']
     if a.sem_mapa_pc:
-        cmd[-1] += ' --mapa-web'
+        cmd[-1] += ' --mapa-web --confirmar-lote'
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
     rclpy.init(); node = rclpy.create_node('lio_pi_visual_receiver')
     pubs = {1: node.create_publisher(PointCloud2, '/lio_pi/cloud_registered', qos_profile_sensor_data),
@@ -57,10 +57,14 @@ def main():
             result.extend(data)
         return bytes(result)
     try:
-        if read(8) != b'LIOPIv01': raise ValueError('Cabecalho de transporte invalido')
+        protocol = read(8)
+        if protocol not in (b'LIOPIv01', b'LIOPIw02'): raise ValueError('Cabecalho de transporte invalido')
         print('Resultados FAST-LIO da Raspberry: /lio_pi/cloud_registered, odometry, path; mapa no PC /lio_pi/map_pc. Dominio 23.', flush=True)
         while rclpy.ok():
             channel, size = struct.unpack('!BI', read(5))
+            if protocol == b'LIOPIw02' and channel == 0 and size == 0:
+                proc.stdin.write(b'P' if pubs[3].get_subscription_count() else b'A')
+                continue
             if channel not in pubs or not 0<size<=8*1024*1024: raise ValueError('Quadro invalido')
             decoder = zlib.decompressobj(); raw = decoder.decompress(read(size), 16*1024*1024)
             if not decoder.eof or decoder.unconsumed_tail or decoder.unused_data: raise ValueError('Mensagem excede limite ou incompleta')

@@ -96,6 +96,82 @@ class SavedViewsTest(unittest.TestCase):
             self.views.prepare_live(self.name,0,self.live.collection)
         self.assertFalse(self.live.reference or self.live.reference_cells)
 
+    def test_fix_por_tag_exige_tres_varreduras_e_pares_reciprocos(self):
+        from mapa_salvo import SavedReference
+        rng = np.random.default_rng(9)
+        reference = SavedReference(self.points, {}, self.live)
+        pos = [0., 0., 0., 0.]
+        # Many returns lie outside the archived map. Only part of the field
+        # of view contains known walls; a camera hint is available at rest.
+        unknown = rng.uniform([7,-5,0], [12,5,1], (1250,3))
+        for ts in (1,2,3):
+            sample = np.vstack((self.points[rng.choice(len(self.points),500,replace=False)],unknown))
+            if ts == 1:
+                with self.assertRaisesRegex(ValueError, 'Cobertura insuficiente'):
+                    reference.match(sample,pos)
+                reference.visual_prior = True
+            fix = reference.locate((ts,sample,pos),'test',[])
+            self.assertEqual(fix['pose'] is not None,ts==3,fix['message'])
+            repeat = reference.locate((ts,sample,pos),'test',[])
+            self.assertEqual(fix,repeat)
+        self.assertEqual(fix['source'],'apriltag_lidar')
+        np.testing.assert_allclose(fix['pose'],pos,atol=.015)
+        lost = reference.locate((4,unknown,pos),'test',[])
+        self.assertIsNone(lost['pose'])
+        self.assertFalse(reference.visual_prior)
+
+    def test_semente_embarcada_exige_repouso_e_preserva_o_referencial(self):
+        from mapa_salvo import SavedReference
+        ref = SavedReference(self.points, {}, self.live)
+        raw = [8., -4., .2, .7]
+        target = [0., 0., 0., 0.]
+        times = [1., 1.25, 1.5, 1.75, 2.]
+        history = [(t,raw) for t in times]
+        self.assertFalse(ref.suggest_camera_pose(2., raw, history[:1]+history[-1:], target))
+        self.assertFalse(ref.suggest_camera_pose(2., raw, [(1.,[7.,-4.,.2,.7])]+history[1:], target))
+        self.assertTrue(ref.suggest_camera_pose(2., raw, history, target))
+        scan = transform(self.points, [raw[0],raw[1],raw[3]])
+        scan[:,2] += raw[2]
+        for stamp in (2.,2.2,2.4):
+            fix = ref.locate((stamp,scan,raw),'teste',[])
+            self.assertEqual(fix['pose'] is not None, stamp==2.4)
+        np.testing.assert_allclose(fix['pose'], target, atol=.025)
+        self.assertEqual(fix['source'], 'apriltag_lidar')
+        origin,inverse = ref.inverse_frame()
+        from localizacao_xy import Localizacao
+        follower = Localizacao((self.points-origin) @ inverse)
+        measured,_ = follower.track(scan,raw,.4,tag_registered=True)
+        np.testing.assert_allclose(measured,raw,atol=.025)
+
+    def test_distinguishes_repeated_walls_by_unmatched_returns(self):
+        from mapa_salvo import SavedReference
+        shift = np.array([15., 0., 0.])
+        # The repeated bay fits many points almost exactly but lacks two walls.
+        partial = self.points[self.points[:,0] < 2.]
+        ref = SavedReference(np.vstack((partial,self.points+shift)),{},self.live)
+        pos = [0.,0.,0.,0.]
+        with patch.object(ref, 'seeds', return_value=[np.zeros(3),shift]):
+            first = ref.locate((1.,self.points,pos),'new',[])
+            self.assertIsNone(first['pose'])
+            # An ambiguous second view must not confirm the first.
+            tied = ref.locate((1.2,partial,pos),'new',[])
+            self.assertIsNone(tied['pose'], tied)
+            self.assertIn('ambígua',tied['message'])
+            ref.last_search = -math.inf
+            self.assertIsNone(ref.locate((2.,self.points,pos),'new',[])['pose'])
+            fix = ref.locate((2.2,self.points[::2],pos),'new',[])
+            np.testing.assert_allclose(fix['pose'],[15.,0.,0.,0.],atol=.03)
+
+    def test_identical_bays_do_not_publish_a_pose(self):
+        from mapa_salvo import SavedReference
+        shift = np.array([15.,0.,0.])
+        ref = SavedReference(np.vstack((self.points,self.points+shift)),{},self.live)
+        with patch.object(ref, 'seeds', return_value=[np.zeros(3),shift]):
+            for ts in (1.,1.2,1.4):
+                result = ref.locate((ts,self.points,[0.,0.,0.,0.]),'new',[])
+                self.assertIsNone(result['pose'])
+                self.assertIn('ambígua',result['message'])
+
     def test_no_geometry_does_not_draw_pose(self):
         scan=np.zeros((60,3),dtype='f')
         for stamp in (1,2):

@@ -35,11 +35,12 @@ class RemoteOrders:
 
 class Envio(RemoteOrders):
     def __init__(self, remote, folder):
-        from evidencias_docking import CAMERA_URL, EvidenciasDocking, sincronizar
+        from evidencias_docking import CAMERA_URL, SAMSUNG_URL, EvidenciasDocking, sincronizar
         super().__init__(remote)
         self.folder = Path(folder)
         self.evidence = EvidenciasDocking(self.folder / 'evidencias_docking',
-                                         os.getenv('ROVER_DOCK_CAMERA_URL', CAMERA_URL))
+                                         os.getenv('ROVER_DOCK_CAMERA_URL', CAMERA_URL),
+                                         os.getenv('ROVER_CAMERA_URL', SAMSUNG_URL))
         self.lock = threading.RLock()
         self.current = {}
         self.generation = 0

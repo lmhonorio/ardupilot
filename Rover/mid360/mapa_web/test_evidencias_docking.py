@@ -80,3 +80,31 @@ class EvidenciasTest(unittest.TestCase):
                 copiar_fotos('rover@teste', folder)
             self.assertEqual((folder/a).read_bytes(), b'captura PC')
             self.assertEqual((folder/b).read_bytes(), b'jpeg-B')
+
+    def test_duas_cameras_e_relatorio_ignora_ordem_de_outro_ensaio(self):
+        import json
+        from relatorio_ensaio import report
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=Path(tmp)
+            jpeg=io.BytesIO()
+            Image.new('RGB',(10,10)).save(jpeg,'JPEG')
+            job='c'*32
+            def immediate(*,target,args,**kw):
+                return MagicMock(start=lambda:target(*args))
+            with patch('evidencias_docking.threading.Thread',side_effect=immediate), patch(
+                    'evidencias_docking.primeiro_jpeg',return_value=jpeg.getvalue()) as read:
+                EvidenciasDocking(folder,'estacao','celular').observe(dict(id=job,kind='docking',state='concluída'),0)
+                self.assertEqual({c.args[0] for c in read.call_args_list},{'estacao','celular'})
+            (folder/'logsdedocking.txt').write_text('\n'.join(json.dumps(dict(ordem=i,distancia_m=d))
+                                           for i,d in [(job,.3123),('d'*32,9.99)]))
+            manifest=folder/'ensaio.json'
+            manifest.write_text(json.dumps(dict(ensaio='teste',estacao=0,planejados=20,estado='interrompido',
+                etapas=[dict(ciclo=1,fase='entrada',estado='concluída',ordem=job,erro_xy_m=.015),
+                        dict(ciclo=1,fase='saída',estado='interrompida')])))
+            output=folder/'relatorio.html'
+            report(manifest,output)
+            html=output.read_text()
+            self.assertIn('Ciclos completos: 0/20',html)
+            self.assertIn('31.23',html)
+            self.assertNotIn('999.00',html)
+            self.assertEqual(html.count('data:image/jpeg;base64,'),2)

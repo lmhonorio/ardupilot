@@ -1,0 +1,17 @@
+[Unit]
+Description=Acertar o relogio da Raspberry pela telemetria da Cube uma vez por boot
+After=docker.service
+Wants=docker.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 /usr/local/lib/rover-hora-cube/sincronizar.py
+Restart=on-failure
+RestartSec=5
+RemainAfterExit=yes
+CapabilityBoundingSet=CAP_SYS_TIME
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=multi-user.target

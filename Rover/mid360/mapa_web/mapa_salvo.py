@@ -119,8 +119,11 @@ class SavedReference:
         self.saved_pose = track.get('pose') or meta.get('pose')
         self.exclusion = max(live.exclusion, track.get('exclusion', 0.))
         self.grid = None
+        self.alternatives = []
+        self.search_error = None
         self.last_search = -math.inf
         self.count = 0
+        self.visual_prior = False
         self.stamp = None
         self.result = None
 
@@ -169,47 +172,165 @@ class SavedReference:
                     break
         return [s for _,s in selected]
 
+    def suggest_camera_pose(self, ts, raw, samples, pose):
+        """Seed only at rest. Require new scans to verify the registration."""
+        recent = [(t,p) for t,p in samples if ts-1.5 <= t <= ts]
+        if (self.count or self.visual_prior or not recent or ts-recent[0][0] < 1.
+                or ts-recent[-1][0] > .35
+                or any(not 0 < b[0]-a[0] <= .55 for a,b in zip(recent,recent[1:]))
+                or any(math.dist(raw[:3],p[:3]) > .025
+                       or abs(math.remainder(raw[3]-p[3], math.tau)) > math.radians(2)
+                       for _,p in recent)):
+            return False
+        yaw = math.remainder(pose[3]-raw[3]-self.dyaw, math.tau)
+        rotated = transform(np.asarray([raw[:3]],dtype=float), [0,0,yaw])[0]
+        self.base = np.array([pose[0]-rotated[0], pose[1]-rotated[1], yaw])
+        self.dz = pose[2]-raw[2]
+        self.reg.correction = np.zeros(3)
+        self.visual_prior = True
+        return True
+
     def match(self, scan, raw):
         shifted = transform(scan, self.base)
         shifted[:,2] += self.dz
         xyz = transform(np.asarray([raw[:3]]), self.base)[0]
         xyz[2] += self.dz
-        return self.reg.match(shifted, [*xyz, raw[3]+self.dyaw+self.base[2]], self.exclusion)
+        prior = self.reg.correction.copy()
+        predicted = transform(xyz[None,:],prior)[0]
+        fitted, residual = self.reg.match(shifted, [*xyz, raw[3]+self.dyaw+self.base[2]], self.exclusion,
+                                          visual_prior=self.visual_prior)
+        if self.visual_prior and self.count and (math.dist(fitted[:2], predicted[:2]) > .12 or
+                abs(math.remainder(self.reg.correction[2]-prior[2],math.tau)) > math.radians(3)):
+            raise ValueError('A nova varredura diverge da pose prevista pela odometria')
+        return fitted, residual
 
-    def locate(self, sample, collection, trail):
+    def comparison_sample(self, points, raw):
+        ranges = np.linalg.norm(points[:, :2]-raw[:2], axis=1)
+        points = points[(ranges > max(.65,self.exclusion)) & (ranges < 18.)
+                        & (points[:,2] >= raw[2]-.20) & np.isfinite(points).all(axis=1)]
+        _, idx = np.unique(np.floor(points/.20).astype(np.int64), axis=0, return_index=True)
+        points = points[idx[::max(1, math.ceil(len(idx)/2400))]]
+        bins = np.floor(points[:,:2]/.8).astype(np.int64)
+        _, group, counts = np.unique(bins, axis=0, return_inverse=True, return_counts=True)
+        return points, 1./counts[group.reshape(-1)]
+
+    def rank_fits(self, fits, scan, raw, observed):
+        # Include unmatched returns in the comparison. A dense patch of repeated
+        # wall must not outweigh independent cells elsewhere in the environment.
+        samples = [self.comparison_sample(scan, raw)]
+        if observed is not None:
+            stable = self.comparison_sample(observed, raw)
+            if len(stable[0]) >= 100:
+                samples.append(stable)
+        if len(samples[0][0]) < 45:
+            raise ValueError('Varredura insuficiente para comparar posições no mapa.')
+        scores = []
+        for base, correction, dz in fits:
+            costs = []
+            for points, weights in samples:
+                moved = transform(transform(points, base), correction)
+                moved[:,2] += dz
+                dist = self.reg.tree.query(moved, distance_upper_bound=.50)[0]
+                costs.append(float(np.average(np.minimum(dist,.50), weights=weights)))
+            scores.append(costs)
+        # The accumulated geometry may resolve a tie, but cannot overrule a
+        # current scan that favors another position by a meaningful margin.
+        costs = np.asarray(scores)
+        total = costs.mean(axis=1)
+        order = np.argsort(total)
+        best = order[0]
+        if (costs[best,0] > costs[:,0].min()+.025 or
+                (len(order)>1 and total[order[1]]-total[best] < .025)):
+            raise ValueError('Localização ambígua: superfícies repetidas sem cobertura distinta suficiente.')
+        return int(best)
+
+    def global_match(self, scan, raw, observed, initial=None):
+        self.last_search = time.monotonic()
+        self.count = 0
+        fits = [] if initial is None else [initial]
+        for seed in self.seeds(scan,raw):
+            self.base = np.asarray(seed)
+            self.dz = self.saved_pose[2]-raw[2] if self.saved_pose else 0.
+            self.reg.correction = np.zeros(3)
+            try:
+                pose,residual = self.match(scan,raw)
+            except ValueError:
+                continue
+            fits.append((residual,pose,self.base.copy(),self.reg.correction.copy(),self.dz))
+        # Different coarse seeds can converge to the very same ICP solution.
+        distinct = []
+        for fit in sorted(fits, key=lambda f:f[0]):
+            p = fit[1]
+            if all(math.dist(p[:2],other[1][:2])>.4 or
+                   abs(math.remainder(p[3]-other[1][3],math.tau))>.20 for other in distinct):
+                distinct.append(fit)
+        if not distinct:
+            raise ValueError('Sem correspondência suficiente com o mapa salvo.')
+        transforms = [f[2:] for f in distinct]
+        best = self.rank_fits(transforms,scan,raw,observed)
+        residual,pose,self.base,self.reg.correction,self.dz = distinct[best]
+        self.alternatives = [t for i,t in enumerate(transforms) if i != best]
+        return pose,residual
+
+    def locate(self, sample, collection, trail, observed=None):
         ts, scan, raw = sample
         if ts != self.stamp:
+            if self.stamp is not None and not 0 < ts-self.stamp <= 5:
+                self.visual_prior = False
+                self.count = 0
+                self.alternatives.clear()
+                self.search_error = None
+                self.last_search = -math.inf
+                self.base = np.zeros(3)
+                self.dz = 0.
+                self.reg.correction = np.zeros(3)
             self.stamp = ts
             try:
                 try:
+                    if self.search_error and not self.visual_prior:
+                        raise ValueError(self.search_error)
                     pose, residual = self.match(scan,raw)
                 except ValueError:
-                    if time.monotonic()-self.last_search < 5:
+                    if self.visual_prior or time.monotonic()-self.last_search < 5:
                         raise
-                    self.last_search = time.monotonic()
-                    fits = []
-                    for seed in self.seeds(scan,raw):
-                        self.base = np.asarray(seed)
-                        self.dz = self.saved_pose[2]-raw[2] if self.saved_pose else 0.
-                        self.reg.correction = np.zeros(3)
+                    try:
+                        pose,residual = self.global_match(scan,raw,observed)
+                    except ValueError as exc:
+                        self.search_error = str(exc)
+                        raise
+                    self.search_error = None
+                else:
+                    saved_collection = (self.track.get('docking') or {}).get('collection') or self.track.get('collection')
+                    if not self.count and not self.visual_prior and collection != saved_collection:
+                        # A plausible identity transform in a new odometry session
+                        # can be an alias of a different bay of the station.
+                        initial = (residual,pose,self.base.copy(),self.reg.correction.copy(),self.dz)
                         try:
-                            p,r = self.match(scan,raw)
-                            fits.append((r,p,self.base.copy(),self.reg.correction.copy()))
-                        except ValueError:
-                            continue
-                    if not fits:
-                        raise ValueError('Sem correspondência suficiente com o mapa salvo.')
-                    fits.sort(key=lambda f:f[0])
-                    residual,pose,self.base,self.reg.correction = fits[0]
-                    if any(r < residual+.015 and (math.dist(p[:2],pose[:2])>.4 or
-                           abs(math.remainder(p[3]-pose[3],2*math.pi))>.20) for r,p,_,_ in fits[1:]):
-                        raise ValueError('Localização ambígua; observe outra parte do ambiente.')
-                    self.count = 0
+                            pose,residual = self.global_match(scan,raw,observed,initial)
+                        except ValueError as exc:
+                            self.search_error = str(exc)
+                            raise
+                    elif self.alternatives:
+                        current = (self.base,self.reg.correction,self.dz)
+                        try:
+                            if self.rank_fits([current,*self.alternatives],scan,raw,observed) != 0:
+                                raise ValueError('A nova varredura favorece outra posição no mapa.')
+                        except ValueError as exc:
+                            self.search_error = str(exc)
+                            raise
+                        self.alternatives.clear()
+                    self.search_error = None
                 pose[3] = math.remainder(pose[3], 2*math.pi)
                 self.count += 1
-                self.result = (dict(pose=pose,residual=residual, message='Rover localizado') if self.count>=2
+                required = 3 if self.visual_prior else 2
+                self.result = (dict(pose=pose,residual=residual, source='apriltag_lidar' if self.visual_prior else 'fast_lio',
+                                    message='Rover localizado') if self.count>=required
                                else dict(pose=None,message='Confirmando posição com outra varredura…'))
             except ValueError as exc:
+                if self.alternatives:
+                    self.search_error = str(exc)
+                self.alternatives.clear()
+                self.visual_prior = False
                 self.count = 0
                 self.base = np.zeros(3)
                 self.dz = 0.
@@ -300,11 +421,34 @@ class SavedViews:
                 if len(self.cache)>2:
                     self.cache.popitem(last=False)
             self.cache.move_to_end(key)
-            result = self.cache[key].locate(sample,collection,trail)
+            ref = self.cache[key]
+            observed = None
+            if not ref.count or ref.alternatives:
+                with live.lock:
+                    # Only independently measured cells; reference_cells contain imported points.
+                    if live.collection == collection and live.cells:
+                        step = max(1, math.ceil(len(live.cells)/6000))
+                        observed = np.asarray([p for i,(k,p) in enumerate(live.cells.items())
+                                               if i%step==0 and k not in live.hidden],dtype=float).reshape(-1,3)
+            result = ref.locate(sample,collection,trail,observed)
             with live.lock:
                 if live.collection != collection or time.monotonic()-received_at > 3:
                     return dict(pose=None,trail=[],message='Aguardando varredura da coleta atual.')
             return result
+
+    def suggest_camera_pose(self, name, revision, collection, pose):
+        """Use a stationary optical fix as an ICP seed for the next distinct scan."""
+        with self.lock, self.live.lock:
+            ref = self.cache.get((name, collection, revision))
+            live = self.live
+            if (ref is None or ref.count or live.collection != collection or live.latest_scan is None
+                    or not live.updated or time.monotonic()-live.updated > .6 or not live.pose_samples):
+                return
+            ts, _, raw = live.latest_scan
+            if abs(ts-live.pose_samples[-1][0]) > .35:
+                return
+            poses = [(t,p) for t,p in live.pose_samples if ts-1.5 <= t]
+            ref.suggest_camera_pose(ts, raw, poses, pose)
 
     def prepare_live(self, name, revision, collection):
         with self.lock:

@@ -3,7 +3,7 @@ services:
   link:
     image: rover-companion:mavros
     network_mode: host
-    restart: unless-stopped
+    restart: always
     environment:
       ARDUPILOT_DEVICE: ${ARDUPILOT_DEVICE:-/dev/serial/by-id/usb-CubePilot_CubeOrange+_340027001451323039383833-if00}
     volumes:
@@ -16,7 +16,7 @@ services:
   mavros:
     image: rover-companion:mavros-best-gps
     network_mode: host
-    restart: unless-stopped
+    restart: always
     environment:
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-20}
     depends_on: [link]
@@ -63,7 +63,7 @@ services:
     network_mode: host
     pid: host
     ipc: host
-    restart: unless-stopped
+    restart: always
     environment:
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-20}
       LIO_DOMAIN_ID: ${LIO_DOMAIN_ID:-21}
@@ -82,7 +82,7 @@ services:
     network_mode: host
     pid: host
     ipc: host
-    restart: unless-stopped
+    restart: always
     environment:
       LIO_DOCK_GATE: ${LIO_DOCK_GATE:-0}
       ROVER_DOCK_CAMERA_URL: ${ROVER_DOCK_CAMERA_URL:-http://192.168.1.5/docker}
@@ -102,7 +102,7 @@ services:
     network_mode: host
     pid: host
     ipc: host
-    restart: unless-stopped
+    restart: always
     environment:
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-20}
       FASTDDS_BUILTIN_TRANSPORTS: UDPv4

@@ -57,7 +57,7 @@ class TestCycle(unittest.TestCase):
                 with patch.object(orders, 'ROOT', root), patch('missao_tag.time.sleep', tick), \
                      patch('missao_tag.time.monotonic', lambda: clock), \
                      patch('missao_tag.time.time', lambda: clock), \
-                     patch('missao_tag.nearest_order', return_value=({'map_id':0,'tag_id':7}, [])), \
+                     patch('missao_tag.nearest_order', return_value=({'map_id':0,'tag_id':7,'registration_source':'fast_lio'}, [])), \
                      patch('missao_tag.submit_nearest', accept):
                     orders.record('interrompida', id='anterior')
                     with self.assertRaises(StopIteration):

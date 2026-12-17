@@ -1,5 +1,26 @@
 # Histórico de versões do rover
 
+## 17/12/2026 · Relocalização do rover em mapas com paredes repetidas
+
+**Commit** `feat(rover): confirma a localização no mapa com varreduras independentes`
+
+**Revisão de base** `471a435c08` na branch `roverCitenel`.
+
+- **Localização no mapa salvo.** No ensaio com o mapa 0, duas posições separadas por cerca de 9,5 m ajustavam bem os pontos de uma parede. O registro agora compara também os retornos sem correspondência, distribui o peso por região e exige que uma segunda varredura confirme a posição escolhida. O mapScan pode usar células medidas na coleta ao vivo para desempatar. A Raspberry executa sua busca com o MID360 mesmo com o PC desligado. Quando as posições continuam indistinguíveis, o diagnóstico informa ambiguidade. [Registro no mapa](../mid360/mapa_web/mapa_salvo.py)
+- **Recuperação por AprilTag.** Com o rover parado e a câmera transmitindo, duas imagens compatíveis de uma tag cadastrada fornecem uma estimativa inicial. Três varreduras independentes do LiDAR precisam confirmá-la. O diagnóstico embarcado informa a fonte da localização, a pose no mapa salvo, a pose na sessão FAST-LIO e o resíduo de registro. [Diagnóstico e operação](mid360/MAPA_WEB.md)
+- **Inicialização e relógio.** O Docker inicia o gerenciador de docking, o executor X,Y, a ExternalNav e a telemetria no boot da Raspberry. O serviço de sincronização pode ajustar o relógio pela Cube desarmada. Um salto superior a um segundo durante a execução encerra a sessão FAST-LIO para que o Docker inicie outra. O mapa de docking gravado permanece disponível para relocalização. [Serviços embarcados](../companion/telemetria/compose.yaml) · [Monitor do relógio](../mid360/fast_lio_raspberry/monitor_relogio.py)
+- **Evidências e ensaio.** As fotos da estação e do Samsung são associadas à ordem de docking. A medição final registra a posição da tag 2 de 50 mm no referencial óptico e a distância total. O ensaio supervisionado prepara 20 ciclos de entrada e saída, e o relatório HTML reúne o manifesto, as medidas e as imagens disponíveis. [Medição final](../mid360/mapa_web/medicao_final_dock.py) · [Relatório do ensaio](../mid360/mapa_web/relatorio_ensaio.py)
+
+### Validação desta revisão
+
+| Verificação | Resultado |
+| --- | --- |
+| Reprodução com o rover parado | Dez pares de varreduras reais confirmaram a mesma região no mapa 0, tanto com LiDAR sozinho quanto com apoio da geometria acumulada no PC. |
+| Diagnóstico ao vivo | PC e Raspberry localizaram o rover em aproximadamente X = 12,23 m e Y = −1,24 m. A Raspberry estimou 5,63 m até o destino. O resíduo de cerca de 5,2 cm mede o encaixe entre as nuvens. A precisão absoluta precisaria de uma referência externa. |
+| Testes automatizados antes do commit | Passaram 148 testes da suíte do mapa web, três do sincronizador de hora da Cube e um do monitor de saltos de relógio do FAST-LIO. |
+
+A validação da relocalização foi passiva, com a Cube desarmada em HOLD. A proposta de usar GLIM no PC para construir um mapa global e devolver a transformação `map → odom` à Raspberry ficou para uma próxima etapa.
+
 ## 11/12/2026 · Docking com correção de rumo após P2 e chegada a até 5 cm em HOLD
 
 **Commit** `feat(rover): prioriza o rumo após P2 e confirma o docking a até 5 cm em HOLD`

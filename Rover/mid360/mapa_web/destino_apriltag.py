@@ -15,6 +15,12 @@ from ordem_xy import TAG_STANDOFF_M
 from parede_dock import calibrar_parede, confirmar_parede_cadastrada, face_overlay, parede_por_registro
 
 
+def escolher_tag(visible, saved):
+    candidates = visible.keys() & saved or visible.keys()
+    return max(candidates, key=lambda i: (abs(cv2.contourArea(
+        np.asarray(visible[i], dtype=np.float32))), -i), default=None)
+
+
 def projecao_visual(body, corners, camera, origin, size):
     # Display-only fallback when a single scan cannot constrain the tag plane.
     half = size / 2
@@ -116,6 +122,11 @@ def localizar(path, live, nav, collection, url=None, *, allow_preview=False, rec
         camera['url'] = url
     detector = Detector(config)
     known = {tag['id']: tag['size_m'] for station in config['registry'] for tag in station['apriltags']}
+    known[2] = .05
+    with live.lock:
+        saved_ids = {int(key) for key in live.stations}
+        if not saved_ids and live.reference.get('wall'):
+            saved_ids.add(live.reference.get('tag_id', live.reference.get('map_id')))
     camera_from_lidar = np.asarray(camera.get('position_from_lidar_m'), float)
     if camera.get('position_from_lidar_m') is None:
         lidar = np.asarray(config.get('docking', {}).get('lidar_in_base_m'), float)
@@ -155,14 +166,11 @@ def localizar(path, live, nav, collection, url=None, *, allow_preview=False, rec
                 # The 640 px relay can leave a distant tag only ~15 px wide.
                 larger = cv2.resize(frame, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
                 visible = {i: (corners + .5)/2 - .5 for i,corners in detector.detect(larger).items()}
-            ids = sorted(known.keys() & visible.keys())
-            if len(ids) > 1:
-                raise ValueError(f'Vários AprilTags cadastrados visíveis {ids}; enquadre um único alvo')
-            if not ids:
-                reason = f'Nenhum AprilTag cadastrado visível. IDs detectados: {sorted(visible)}'
+            tag = escolher_tag(visible, saved_ids)
+            if tag is None:
+                reason = f'Nenhum AprilTag de estação visível. IDs detectados: {sorted(visible)}'
                 previous = None
                 continue
-            tag = ids[0]
             if camera_from_lidar.shape != (3,) or not np.isfinite(camera_from_lidar).all():
                 raise ValueError(f'AprilTag {tag} detectado. Falta a posição da câmera em relação ao MID360.')
             timed = type(latency) in (int, float) and 0 <= latency <= 2
@@ -176,7 +184,10 @@ def localizar(path, live, nav, collection, url=None, *, allow_preview=False, rec
                 pixels = (visible[tag] + .5) * scale - .5
                 center, _, outline, depth = medir(
                     scan, pixels, camera, camera_from_lidar, live.axis_sign, live.yaw_offset,
-                    preview_size=known[tag] if allow_preview else None)
+                    preview_size=known.get(tag) if allow_preview else None)
+                # The LiDAR plane gives metric corners even for an unlisted station tag.
+                side = known.get(tag) or float(np.median(np.linalg.norm(
+                    np.asarray(outline)-np.roll(outline, 1, axis=0), axis=1)))
             except ValueError as exc:
                 previous = None
                 reason = str(exc)
@@ -208,13 +219,13 @@ def localizar(path, live, nav, collection, url=None, *, allow_preview=False, rec
                         measured = confirmar_parede_cadastrada(reference,raw,scan[2],center)
                     except ValueError:
                         try:
-                            measured = calibrar_parede(mapped,raw,scan[2],center,known[tag])
+                            measured = calibrar_parede(mapped,raw,scan[2],center,side)
                         except ValueError:
                             if cloud is None:
                                 raise
                             measured = parede_por_registro(stored,cloud,paired,center,live.exclusion)
                 else:
-                    measured = calibrar_parede(mapped,raw,scan[2],center,known[tag])
+                    measured = calibrar_parede(mapped,raw,scan[2],center,side)
                 if saved and not recalibrate:
                     if (math.dist(saved['center'],measured['center'])>.15 or
                             abs(np.dot(saved['across'],measured['across']))<.98):
@@ -222,7 +233,7 @@ def localizar(path, live, nav, collection, url=None, *, allow_preview=False, rec
                     wall = saved
                 else:
                     wall = measured
-                overlay = face_overlay(wall, mapped, raw, outline, known[tag])
+                overlay = face_overlay(wall, mapped, raw, outline, side)
                 tag_info = dict(id=tag, video=source, center=wall['center'], stamp=scan[0],
                                 rover_pose=scan[2], standoff_m=TAG_STANDOFF_M, calibrated=calibrated,
                                 verified=depth=='MID360' and math.dist(center,wall['center'])<=.10)

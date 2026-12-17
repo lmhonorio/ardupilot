@@ -382,7 +382,7 @@ class OrdemXY(unittest.TestCase):
         path.step([-1.14,0.,0.,0.], 1.)
         self.assertEqual(path.index, 2)
         for t in (1.2, 1.4, 1.6, 1.8, 2.):
-            self.assertEqual(path.step([-.04,0.,0.,0.], t), (0., 0., .04, True))
+            self.assertEqual(path.step([-.014,0.,0.,0.], t), (0., 0., .014, True))
 
     def test_pulso_calibrado_de_p2_e_frenagem(self):
         import json
@@ -709,7 +709,7 @@ class OrdemXY(unittest.TestCase):
 
     def test_frenagem_trava_no_plano_com_erro_lateral_ou_de_rumo(self):
         from localizacao_xy import Aproximacao
-        for x in (-.02, 0., .08):
+        for x in (-.006, 0., .08):
             for side, yaw in ((-.16, -.8), (.035, .12), (.15, .48)):
                 with self.subTest(x=x, side=side, yaw=yaw):
                     ctl = Aproximacao([0.,0.], [.3,0.], docking=True)

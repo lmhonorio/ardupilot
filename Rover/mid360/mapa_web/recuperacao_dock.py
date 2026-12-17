@@ -91,14 +91,17 @@ def station_camera(node, meta):
         node.destroy_subscription(sub)
 
 
-def match_station(registration, points, raw, exclusion, anchor, visual_seed=None):
+def match_station(registration, points, raw, exclusion, anchor, visual_seed=None, *, tag_registered=False):
     original = registration.correction.copy()
     for visual in ([True, False] if visual_seed is not None else [False]):
         try:
             registration.correction = visual_seed() if visual else original.copy()
             if not np.isfinite(registration.correction).all():
                 raise ValueError('Transformação visual inválida')
-            measured, residual = registration.match(points, raw, exclusion)
+            if tag_registered:
+                measured, residual = registration.track(points, raw, exclusion, tag_registered=True)
+            else:
+                measured, residual = registration.match(points, raw, exclusion)
             if not close_pose(measured, anchor, .55, math.radians(22)):
                 raise ValueError('Posição recuperada incompatível com a última posição confirmada')
             return measured, residual, 'AprilTag + LiDAR' if visual else 'LiDAR'
@@ -126,7 +129,8 @@ def wait_fix(ctl, meta, registration, latest, anchor, authorized, update, arriva
                     points = cloud_xyz(scan)*flip
                     before = registration.correction.copy()
                     seed = (lambda: camera(ts, raw, points, quat)) if camera else None
-                    pose, residual, source = match_station(registration, points, raw, meta['exclusion'], anchor, seed)
+                    pose, residual, source = match_station(registration, points, raw, meta['exclusion'], anchor, seed,
+                                                           tag_registered=meta.get('registration_source') == 'apriltag_lidar')
                     if time.time()-ts > .55:
                         registration.correction = before
                         raise ValueError('Registro atrasado durante a recuperação')

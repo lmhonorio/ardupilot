@@ -360,8 +360,14 @@ def resume_passage(job, stamp, raw):
 
 def worker():
     from executar_xy import navigate
-    from evidencias_docking import CAMERA_URL, EvidenciasDocking
-    evidence = EvidenciasDocking(ROOT / 'evidencias_docking', os.getenv('ROVER_DOCK_CAMERA_URL', CAMERA_URL))
+    from evidencias_docking import CAMERA_URL, SAMSUNG_URL, EvidenciasDocking
+    from docking_apriltag.config import load
+    try:
+        samsung = load('/config/docking_apriltag.yaml')['camera']['url']
+    except (OSError, ValueError, KeyError):
+        samsung = SAMSUNG_URL
+    evidence = EvidenciasDocking(ROOT / 'evidencias_docking', os.getenv('ROVER_DOCK_CAMERA_URL', CAMERA_URL),
+                                 os.getenv('ROVER_CAMERA_URL', samsung))
     ROOT.mkdir(parents=True, exist_ok=True)
     with locked():
         old = status()

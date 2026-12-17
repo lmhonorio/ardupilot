@@ -15,6 +15,14 @@ from saida_dock import AutoEdge, DockReference, handoff, sources
 
 
 class SaidaTest(unittest.TestCase):
+    def test_hold_freia_pela_velocidade_real_de_re(self):
+        route = SaidaDock([0,0], dict(center=[.3,0,.4],across=[0,-1,0]))
+        route.index=2
+        self.assertFalse(route.brake_at_exit([-3.86,0,0,0], 1.))
+        self.assertTrue(route.brake_at_exit([-3.92,0,0,0], 1.3))
+        self.assertFalse(route.brake_at_exit([-3.92,0,0,0], 3.))
+        self.assertTrue(route.brake_at_exit([-3.99,0,0,0], 3.05))
+
     def test_reverse_through_both_points_and_settle(self):
         for yaw in (0., 1.7, -2.9):
             forward = np.array([math.cos(yaw), math.sin(yaw)])

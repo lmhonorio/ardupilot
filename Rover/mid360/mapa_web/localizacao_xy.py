@@ -14,8 +14,8 @@ DOCK_SLOW_RADIUS_M = 2.
 DOCK_SPEED_SCALE = .5
 DOCK_PASSAGE_MIN_M_S = .05
 DOCK_ARRIVAL_M = .05
-DOCK_CAPTURE_M = .040
-DOCK_PLANE_MARGIN_M = .02
+DOCK_CAPTURE_M = .019
+DOCK_PLANE_MARGIN_M = .006
 DOCK_CRUISE_M_S = .12
 DOCK_TURN_LIMIT = .45
 P2_YAW_TOLERANCE = math.radians(10.)
@@ -61,7 +61,7 @@ class Localizacao:
         self.tree = cKDTree(reference)
         self.correction = np.zeros(3)
 
-    def match(self, scan, pose, exclusion):
+    def match(self, scan, pose, exclusion, *, visual_prior=False):
         # Ignore chassis, ground below the web cut and distant, sparse returns.
         distance = np.linalg.norm(scan[:, :2] - pose[:2], axis=1)
         scan = scan[(distance > max(.65, exclusion)) & (distance < 18.) &
@@ -69,12 +69,14 @@ class Localizacao:
         _, idx = np.unique(np.floor(scan / .14).astype(np.int32), axis=0, return_index=True)
         sample = scan[idx[::max(1, math.ceil(len(idx) / 1800))]]
         correction = self.correction.copy()
-        for _ in range(8):
+        minimum = 100 if visual_prior else 45
+        initial_fraction = .25 if visual_prior else .48
+        for _ in range(32 if visual_prior else 8):
             moved = transform(sample, correction)
             distances, nearest = self.tree.query(moved, distance_upper_bound=.30)
             keep = distances < .22
-            if keep.sum() < 45 or keep.mean() < .48:
-                raise ValueError('Cobertura insuficiente da varredura no mapa enviado')
+            if keep.sum() < minimum or keep.mean() < initial_fraction:
+                raise ValueError(f'Cobertura insuficiente: {keep.sum()}/{len(sample)} pontos a até 22 cm do mapa')
             a = sample[keep, :2]
             b = self.tree.data[nearest[keep], :2]
             ca, cb = a.mean(axis=0), b.mean(axis=0)
@@ -92,10 +94,18 @@ class Localizacao:
         moved = transform(sample, correction)
         distances, neighbors = self.tree.query(moved, distance_upper_bound=.30)
         keep = distances < .15
-        if keep.sum() < 45 or keep.mean() < .45 or np.median(distances[keep]) > .09:
+        if keep.sum() < minimum or keep.mean() < (.25 if visual_prior else .45) or np.median(distances[keep]) > .09:
             raise ValueError('Registro da nuvem impreciso')
         # Check horizontal observability with surface normals. A floor or a
         # single flat wall can give a low ICP residual while sliding along it.
+        if visual_prior:
+            # Require independent pairs: many returns on one archiving voxel
+            # cannot certify the initial alignment from the phone camera.
+            hits = np.flatnonzero(keep)
+            _, back = cKDTree(moved).query(self.tree.data[neighbors[hits]])
+            keep[hits] = back == hits
+            if keep.sum() < 100 or np.linalg.eigvalsh(np.cov(moved[keep,:2].T))[0] < .12:
+                raise ValueError('Fix visual sem 100 pares LiDAR recíprocos distribuídos em X,Y')
         ids = neighbors[keep][::max(1, int(keep.sum()) // 100)]
         _, hood = self.tree.query(self.tree.data[ids], k=9)
         patches = self.tree.data[hood]
@@ -107,12 +117,26 @@ class Localizacao:
             raise ValueError('Mapa sem superfícies que restrinjam os dois eixos')
         corrected = transform(np.array([pose[:3]], dtype=float), correction)[0]
         previous = transform(np.array([pose[:3]], dtype=float), self.correction)[0]
-        if (math.dist(corrected[:2], previous[:2]) > .30 or
+        if (math.dist(corrected[:2], previous[:2]) > (.60 if visual_prior else .30) or
                 abs(math.remainder(correction[2]-self.correction[2], 2*math.pi)) > math.radians(8)
                 or math.dist(corrected[:2], pose[:2]) > 1.0):
             raise ValueError('Correção incompatível com a sessão do FAST-LIO')
         self.correction = correction
         return [*corrected, pose[3] + correction[2]], float(np.median(distances[keep]))
+
+    def track(self, scan, pose, exclusion, *, tag_registered=False):
+        if not tag_registered:
+            return self.match(scan, pose, exclusion)
+        # Map is already expressed in the current session by the verified handoff.
+        # Partial coverage is acceptable only with strong geometry and continuity.
+        before = self.correction.copy()
+        measured, residual = self.match(scan, pose, exclusion, visual_prior=True)
+        predicted = transform(np.array([pose[:3]], dtype=float), before)[0]
+        if (math.dist(measured[:2], predicted[:2]) > .12 or
+                abs(math.remainder(self.correction[2]-before[2], math.tau)) > math.radians(3)):
+            self.correction = before
+            raise ValueError('Registro diverge da previsão do FAST-LIO após o fix por AprilTag')
+        return measured, residual
 
 
 def command(pose, goal, *, steering_vector=None, stop_radius=ARRIVAL_M):
@@ -259,6 +283,8 @@ class Aproximacao:
         self.rejoining = False
         self.steering_error = 0.
         self.turn_trim = 0.
+        self.next_creep = 0.
+        self.creep_until = 0.
         self.settling = ParadaXY()
         self.creep_boost = 0.
         self.last_stamp = None
@@ -361,7 +387,8 @@ class Aproximacao:
 
     def dock_segment(self, distance, remaining, closing_speed, yaw_rate, elapsed, dt, speed_scale):
         self.stopped |= (dock_stop_requested(distance, remaining) or
-                         (distance <= DOCK_ARRIVAL_M and elapsed >= .4 and closing_speed < .008))
+                         (distance <= DOCK_ARRIVAL_M and elapsed >= .4 and closing_speed < .008
+                          and abs(self.steering_error) <= math.radians(3.)))
         if self.stopped:
             return 0., 0., distance, True
 
@@ -369,7 +396,9 @@ class Aproximacao:
         magnitude = abs(error)
         # Keep the target bearing authoritative even during a breakaway turn.
         # Integrate a persistent signed error only until the measured turn catches up.
-        correction = 1.9*error - .75*yaw_rate
+        bearing_rate = min(1.8, closing_speed/max(.018, distance)) * math.sin(error)
+        kp, kd = (1.15, .55) if distance < .20 else (1.9, .75)
+        correction = kp*error + .8*bearing_rate - kd*yaw_rate
         if error*self.turn_trim < 0. or magnitude < math.radians(1.):
             self.turn_trim = 0.
         elif abs(yaw_rate) < math.radians(2.) and abs(correction+self.turn_trim) < DOCK_TURN_LIMIT:
@@ -393,7 +422,16 @@ class Aproximacao:
         safe_speed = 2.*room / (.85 + math.sqrt(.85**2 + 10.*room))
         if closing_speed > safe_speed:
             return 0., w, distance, False
-        return min(cruise*speed_scale*alignment, safe_speed), w, distance, False
+        speed = min(cruise*speed_scale*alignment, safe_speed)
+        # Below the motor deadband, pulse only from near-rest. Allow time for
+        # latency and coast before deciding on another pulse from the LiDAR.
+        if remaining < .06 and magnitude < math.radians(6.) and speed < .032:
+            if self.last_stamp >= self.next_creep and elapsed >= .4 and closing_speed < .006:
+                self.creep_until = self.last_stamp + min(.20, room/.04)
+                self.next_creep = self.creep_until + 1.
+            if self.last_stamp < self.creep_until:
+                speed = .034
+        return speed, w, distance, False
 
     @staticmethod
     def turn_rate(error, measured_rate, limit):
@@ -486,6 +524,23 @@ class SaidaDock:
         self.previous_xy = None
         self.arrival = Aproximacao(final, final + self.outward)
         self.arrival.axis = self.outward
+        self.reverse_samples = deque()
+
+    def brake_at_exit(self, pose, stamp):
+        """Solicita HOLD pela distância restante e pela velocidade medida da ré."""
+        remaining = float((np.asarray(self.points[-1])-pose[:2]) @ self.outward)
+        samples = self.reverse_samples
+        if samples and not 0 < stamp-samples[-1][0] <= .55:
+            samples.clear()
+        samples.append((stamp, remaining))
+        while len(samples)>2 and stamp-samples[1][0] >= .35:
+            samples.popleft()
+        if self.index != len(self.points)-1:
+            return False
+        elapsed = stamp-samples[0][0]
+        speed = max(0., (samples[0][1]-remaining)/elapsed) if elapsed >= .15 else 0.
+        # Brake on the Cube while there is room for command latency and coast.
+        return remaining <= max(.015, .45*speed + speed**2/(2*.20))
 
     def inside(self, pose):
         return (math.dist(pose[:2], self.charge) <= .20 and
