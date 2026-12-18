@@ -12,18 +12,27 @@ import tempfile
 import time
 
 import numpy as np
+import cobertura
 
 ROOT = Path(os.environ.get('DOCKING_XY_DIR', '/data'))
 DOCK_OFFSETS_M = (3., 1.)
 TAG_STANDOFF_M = .30  # distância horizontal da origem do MID360 à parede da tag
 ACTIVE = ('recebida', 'executando')
 MAX_HEADER = 128 * 1024
-MAX_BYTES = 12_000_000 + MAX_HEADER + 1
+MAX_BYTES = 12_000_000 + cobertura.MAX_CELLS*12 + MAX_HEADER + 1
 
 
 def encode(meta, points):
+    meta = dict(meta)
+    has_floor = 'floor_runs' in meta
+    rows = meta.pop('floor_runs', [])
+    layer = np.asarray(rows, dtype='<i4').reshape(-1,3)
+    if 'floor_row_count' in meta or len(layer)>cobertura.MAX_CELLS:
+        raise ValueError('Metadados de piso inválidos')
+    if has_floor:
+        meta['floor_row_count'] = len(layer)
     return (json.dumps(meta, allow_nan=False).encode() + b'\n' +
-            np.asarray(points, dtype='<f4').tobytes())
+            np.asarray(points, dtype='<f4').tobytes() + layer.tobytes())
 
 
 def decode(payload):
@@ -41,6 +50,17 @@ def decode(payload):
     if (not all(math.isfinite(m[k]) for k in ('yaw', 'exclusion', 'stamp')) or
             m['exclusion'] < 0 or math.dist(m['goal'], m['pose'][:2]) > 30):
         raise ValueError('Destino ou montagem inválidos')
+    if 'floor_row_count' in m:
+        m['floor_runs'] = []
+    n = m.pop('floor_row_count', 0)
+    if type(n) is not int or not 0 <= n <= cobertura.MAX_CELLS or 12*n > len(body):
+        raise ValueError('Tamanho inválido da grade de piso')
+    if n:
+        layer = np.frombuffer(body[-12*n:], dtype='<i4').reshape(-1,3)
+        if np.any(np.abs(layer.astype(np.int64))>=10_000_000) or np.any(layer[:,2]<layer[:,1]) or int(np.sum(layer[:,2]-layer[:,1]+1))>cobertura.MAX_CELLS:
+            raise ValueError('Grade de piso inválida')
+        m['floor_runs'] = layer.tolist()
+        body = body[:-12*n]
     points = np.frombuffer(body, dtype='<f4').reshape(-1, 3)
     if not 45 <= len(points) <= 1_000_000 or not np.isfinite(points).all():
         raise ValueError('Nuvem insuficiente ou inválida')
@@ -236,6 +256,32 @@ def previous_dock_geometry(key, digest):
         return None
 
 
+def floor_segment_checker(meta, floor):
+    """Check continuous segments on the original survey grid for registered dock orders."""
+    if meta.get('kind') != 'docking' or meta.get('map_pose') is None:
+        return lambda a, b, radius: cobertura.covered_segment(floor, a, b, radius)
+    key, path = active_map()
+    payload = path.read_bytes()
+    if key != meta['map_id'] or hashlib.sha256(payload).hexdigest() != meta['reference_sha256']:
+        raise ValueError('Mapa de piso mudou após a localização.')
+    saved, _ = decode(payload)
+    original = cobertura.from_runs(saved.get('floor_runs', []))
+    station = map_stations(saved)[str(meta['tag_id'])]
+    native, local = station['wall'], meta['wall']
+    def heading(wall):
+        x, y = wall['across'][:2]
+        return math.atan2(y, x)
+    yaw = heading(native) - heading(local)
+    c, s = math.cos(yaw), math.sin(yaw)
+    rotation = np.array([[c, -s], [s, c]])
+    def project(point):
+        delta = np.asarray(point[:2]) - local['center'][:2]
+        return rotation @ delta + native['center'][:2]
+    if math.dist(project(meta['pose']), meta['map_pose'][:2]) > .03:
+        raise ValueError('A transformação do piso diverge da posição registrada.')
+    return lambda a, b, radius: cobertura.covered_segment(original, project(a), project(b), radius)
+
+
 def prepared_reference(request):
     key = map_id(request.get('map_id'))
     if request.get('tag_id') != key:
@@ -280,6 +326,7 @@ def prepared_reference(request):
     approach = docking_points(xy, observed)
     goal = approach[-1]
     meta = dict(request, kind='docking', goal=goal, wall_center=observed['center'],
+                floor_runs=cobertura.reframe(saved.get("floor_runs", []), wall["center"],rotation,center),
                 approach_points=approach,
                 home_gps=(saved.get('charging_point') or {}).get('gps'),
                 reference_sha256=digest)
@@ -330,7 +377,10 @@ def receive(payload, digest, *, retry_claim=None):
         atomic(path, payload)
         if m.get('kind') in ('docking', 'saida'):
             atomic(ROOT/f"referencia-dock-{map_id(m['map_id'])}", m['id'].encode())
-        record('recebida', kind=m.get('kind', 'xy'), id=m['id'], goal=m['goal'], approach_points=m.get('approach_points'), collection=m['collection'], sha256=digest, map_id=m.get('map_id'), tag_id=m.get('tag_id'))
+        record('recebida', kind=m.get('kind', 'xy'), id=m['id'], goal=m['goal'],
+               approach_points=m.get('approach_points'), collection=m['collection'],
+               sha256=digest, map_id=m.get('map_id'), tag_id=m.get('tag_id'),
+               station_action=('UNDOCK' if m['kind']=='saida' else 'DOCK') if m.get('station_token') else None)
         return status()
 
 

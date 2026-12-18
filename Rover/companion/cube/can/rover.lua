@@ -35,7 +35,7 @@ would drive the same motors. If one is found, nothing starts and arming is refus
 --]]
 
 local MAV_SEVERITY = { EMERGENCY = 0, ALERT = 1, CRITICAL = 2, ERROR = 3, WARNING = 4, NOTICE = 5, INFO = 6, DEBUG = 7 }
-local VERSION = "r2611f-dock-can"
+local VERSION = "r2612-manual-can"
 
 local OLD_SCRIPTS = { "c620_can.lua", "esc_can.lua", "rover-controlallocation.lua", "rover-quicktune.lua" }
 local SCRIPT_DIRS = { "APM/scripts/", "scripts/" }

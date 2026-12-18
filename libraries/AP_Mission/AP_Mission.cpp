@@ -1306,6 +1306,30 @@ MAV_MISSION_RESULT AP_Mission::mavlink_int_to_mission_cmd(const mavlink_mission_
 
 #if AP_SCRIPTING_ENABLED
     case MAV_CMD_NAV_SCRIPT_TIME:
+#if APM_BUILD_TYPE(APM_BUILD_Rover)
+        // Reserved station profile. Binary16 arg1 alone can round long waits
+        // and voltage thresholds down. Use the otherwise unused p1 word for
+        // whole seconds or centivolts and preserve the normal script layout.
+        if (is_equal(packet.param4, 716.0f)) {
+            if (packet.param1 < 42 || packet.param1 > 45 || !is_equal(packet.param1, roundf(packet.param1))) {
+                return MAV_MISSION_INVALID_PARAM1;
+            }
+            if (!is_zero(packet.param2)) {
+                return MAV_MISSION_INVALID_PARAM2;
+            }
+            const uint8_t op = uint8_t(packet.param1);
+            const float arg = packet.param3;
+            if (!isfinite(arg) || (op < 44 && (arg < -1 || arg > 2048)) ||
+                (op == 44 && (arg < 1 || arg > 65504)) ||
+                (op == 45 && (arg < 1 || arg > 100 || fabsf(arg*100.0f - roundf(arg*100.0f)) > 0.001f)) ||
+                (op != 45 && !is_equal(arg, roundf(arg)))) {
+                return MAV_MISSION_INVALID_PARAM3;
+            }
+            if (op >= 44) {
+                cmd.p1 = uint16_t(roundf(op == 45 ? arg*100.0f : arg));
+            }
+        }
+#endif
         cmd.content.nav_script_time.command = packet.param1;
         cmd.content.nav_script_time.timeout_s = packet.param2;
         cmd.content.nav_script_time.arg1.set(packet.param3);
@@ -1818,6 +1842,11 @@ bool AP_Mission::mission_cmd_to_mavlink_int(const AP_Mission::Mission_Command& c
         packet.param2 = cmd.content.nav_script_time.timeout_s;
         packet.param3 = cmd.content.nav_script_time.arg1.get();
         packet.param4 = cmd.content.nav_script_time.arg2.get();
+#if APM_BUILD_TYPE(APM_BUILD_Rover)
+        if (is_equal(packet.param4, 716.0f) && cmd.p1 != 0) {
+            packet.param3 = cmd.content.nav_script_time.command == 45 ? cmd.p1 / 100.0f : float(cmd.p1);
+        }
+#endif
         packet.x = cmd.content.nav_script_time.arg3;
         packet.y = cmd.content.nav_script_time.arg4;
         break;

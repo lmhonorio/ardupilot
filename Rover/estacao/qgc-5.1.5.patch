@@ -1,0 +1,448 @@
+diff --git a/src/FirmwarePlugin/APM/APMFirmwarePlugin.cc b/src/FirmwarePlugin/APM/APMFirmwarePlugin.cc
+index 1693106..368bac0 100644
+--- a/src/FirmwarePlugin/APM/APMFirmwarePlugin.cc
++++ b/src/FirmwarePlugin/APM/APMFirmwarePlugin.cc
+@@ -549,6 +549,10 @@ QList<MAV_CMD> APMFirmwarePlugin::supportedMissionCommands(QGCMAVLink::VehicleCl
+         MAV_CMD_DO_AUTOTUNE_ENABLE,
+     };
+ 
++    if (vehicleClass == QGCMAVLink::VehicleClassRoverBoat) {
++        supportedCommands.append(static_cast<MAV_CMD>(42702));
++    }
++
+     QList<MAV_CMD> vtolCommands = {
+         MAV_CMD_NAV_VTOL_TAKEOFF, MAV_CMD_NAV_VTOL_LAND, MAV_CMD_DO_VTOL_TRANSITION,
+     };
+diff --git a/src/FirmwarePlugin/APM/ArduRoverFirmwarePlugin.cc b/src/FirmwarePlugin/APM/ArduRoverFirmwarePlugin.cc
+index b780d3b..06674e4 100644
+--- a/src/FirmwarePlugin/APM/ArduRoverFirmwarePlugin.cc
++++ b/src/FirmwarePlugin/APM/ArduRoverFirmwarePlugin.cc
+@@ -18,6 +18,8 @@ ArduRoverFirmwarePlugin::ArduRoverFirmwarePlugin(QObject *parent)
+         { APMRoverMode::FOLLOW       , _followFlightMode       },
+         { APMRoverMode::SIMPLE       , _simpleFlightMode       },
+         { APMRoverMode::DOCK         , _dockFlightMode         },
++        { APMRoverMode::UNDOCK         , _undockFlightMode         },
++        { APMRoverMode::CHARGE         , _chargeFlightMode         },
+         { APMRoverMode::CIRCLE       , _circleFlightMode       },
+         { APMRoverMode::AUTO         , _autoFlightMode         },
+         { APMRoverMode::RTL          , _rtlFlightMode          },
+@@ -37,6 +39,8 @@ ArduRoverFirmwarePlugin::ArduRoverFirmwarePlugin(QObject *parent)
+         { _followFlightMode       , APMRoverMode::FOLLOW       , true , true},
+         { _simpleFlightMode       , APMRoverMode::SIMPLE       , true , true},
+         { _dockFlightMode         , APMRoverMode::DOCK         , true , true},
++        { _undockFlightMode         , APMRoverMode::UNDOCK         , true , true},
++        { _chargeFlightMode         , APMRoverMode::CHARGE         , true , true},
+         { _circleFlightMode       , APMRoverMode::CIRCLE       , true , true},
+         { _autoFlightMode         , APMRoverMode::AUTO         , true , true},
+         { _rtlFlightMode          , APMRoverMode::RTL          , true , true},
+diff --git a/src/FirmwarePlugin/APM/ArduRoverFirmwarePlugin.h b/src/FirmwarePlugin/APM/ArduRoverFirmwarePlugin.h
+index fb16121..d9abe33 100644
+--- a/src/FirmwarePlugin/APM/ArduRoverFirmwarePlugin.h
++++ b/src/FirmwarePlugin/APM/ArduRoverFirmwarePlugin.h
+@@ -14,6 +14,8 @@ struct APMRoverMode
+         FOLLOW          = 6,
+         SIMPLE          = 7,
+         DOCK            = 8,
++        UNDOCK          = 17,
++        CHARGE          = 18,
+         CIRCLE          = 9,
+         AUTO            = 10,
+         RTL             = 11,
+@@ -54,6 +56,8 @@ class ArduRoverFirmwarePlugin : public APMFirmwarePlugin
+     const QString _loiterFlightMode = tr("Loiter");
+     const QString _followFlightMode = tr("Follow");
+     const QString _simpleFlightMode = tr("Simple");
++    const QString _undockFlightMode = tr("Undock");
++    const QString _chargeFlightMode = QStringLiteral("Charge");
+     const QString _dockFlightMode = tr("Dock");
+     const QString _circleFlightMode = tr("Circle");
+     const QString _autoFlightMode = tr("Auto");
+diff --git a/src/FlyView/GuidedActionsController.qml b/src/FlyView/GuidedActionsController.qml
+index cd3b03b..78989f4 100644
+--- a/src/FlyView/GuidedActionsController.qml
++++ b/src/FlyView/GuidedActionsController.qml
+@@ -673,7 +673,7 @@ Item {
+             _activeVehicle.setEstimatorOrigin(actionData)
+             break
+         case actionSetFlightMode:
+-            _activeVehicle.flightMode = actionData
++            mainWindow.requestFlightMode(_activeVehicle, actionData)
+             break
+         case actionChangeHeading:
+             _activeVehicle.guidedModeChangeHeading(actionData)
+diff --git a/src/MainWindow/MainWindow.qml b/src/MainWindow/MainWindow.qml
+index 46c56b3..5c19090 100644
+--- a/src/MainWindow/MainWindow.qml
++++ b/src/MainWindow/MainWindow.qml
+@@ -182,8 +182,180 @@ ApplicationWindow {
+     }
+ 
+     //-------------------------------------------------------------------------
+-    //-- Global simple message dialog
++    //-- Rover charge selection
++
++    function requestFlightMode(vehicle, mode) {
++        if (!vehicle) return
++        if (vehicle.rover && mode === "Charge") {
++            if (vehicle !== globals.activeVehicle) return
++            chargeFactory.open({ roverVehicle: vehicle, originalMode: vehicle.flightMode })
++        } else {
++            vehicle.flightMode = mode
++        }
++    }
++
++    QGCPopupDialogFactory {
++        id: chargeFactory
++        dialogComponent: chargeComponent
++    }
++
++    Component {
++        id: chargeComponent
++
++        QGCPopupDialog {
++            id: charge
++            required property var roverVehicle
++            required property string originalMode
++            title: qsTr("CHARGE · Critério de recarga")
++            buttons: Dialog.Ok | Dialog.Cancel
++            property bool waiting: false
++            property string errorText: ""
++            property bool secondsConfirmed: false
++            property bool voltsConfirmed: false
++            readonly property bool byTime: criterion.currentIndex === 0
++            readonly property real target: parseTarget(byTime, amount.text)
++            readonly property bool connected: !!roverVehicle && roverVehicle === globals.activeVehicle &&
++                                              !roverVehicle.vehicleLinkManager.communicationLost
++            readonly property bool ready: connected && roverVehicle.parameterManager.parametersReady &&
++                                          params.vehicle === roverVehicle
++            readonly property var enabledFact: ready ? params.getParameterFact(-1, "ST_ENABLE", false) : null
++            readonly property var seconds: ready ? params.getParameterFact(-1, "ST_CHG_SEC", false) : null
++            readonly property var volts: ready ? params.getParameterFact(-1, "ST_CHG_V", false) : null
++            readonly property bool supported: !!seconds && !!volts && !!enabledFact && enabledFact.rawValue === 1
++            readonly property bool allowed: supported && connected && roverVehicle.armed &&
++                                            roverVehicle.flightMode === originalMode && originalMode !== "Charge"
++            acceptButtonEnabled: allowed && !waiting && target > 0 && !roverVehicle.parameterManager.pendingWrites
++
++            FactPanelController { id: params }
++
++            function parseTarget(timeMode, input) {
++                const s = input.trim().replace(",", ".")
++                if (!(timeMode ? /^[0-9]+$/ : /^[0-9]+([.][0-9]{1,2})?$/).test(s)) return 0
++                const v = Number(s)
++                return v >= 1 && v <= (timeMode ? 86400 : 100) ? v : 0
++            }
++
++            function stopRequest(reason) {
++                deadline.stop()
++                waiting = false
++                errorText = reason
++            }
++
++            function confirmIfReady() {
++                if (!waiting || !visible || !allowed || !secondsConfirmed || !voltsConfirmed) return
++                if (seconds.rawValue !== (byTime ? target : 0) ||
++                    Math.abs(volts.rawValue - (byTime ? 0 : target)) >= 0.0001) {
++                    stopRequest(qsTr("A Cube devolveu valores diferentes. CHARGE cancelado."))
++                    return
++                }
++                stopRequest("")
++                roverVehicle.flightMode = "Charge"
++                close()
++            }
++
++            onAllowedChanged: {
++                if (waiting && !allowed) stopRequest(qsTr("O estado do rover mudou. CHARGE cancelado."))
++            }
++            onRejected: stopRequest("")
++            onAboutToHide: stopRequest("")
++            onAccepted: {
++                preventClose = true
++                if (!acceptButtonEnabled) return
++                errorText = ""
++                secondsConfirmed = false
++                voltsConfirmed = false
++                waiting = true
++                deadline.start()
++                // Clear the other criterion first. Re-read unchanged values too.
++                if (byTime) {
++                    volts.rawValue = 0
++                    seconds.rawValue = target
++                } else {
++                    seconds.rawValue = 0
++                    volts.rawValue = target
++                }
++                params.getMissingParameters(["ST_CHG_SEC", "ST_CHG_V"])
++            }
++
++            Connections {
++                target: charge.seconds
++                function onVehicleUpdated(value) {
++                    if (!charge.waiting) return
++                    charge.secondsConfirmed = Number(value) === (charge.byTime ? charge.target : 0)
++                    charge.confirmIfReady()
++                }
++            }
++            Connections {
++                target: charge.volts
++                function onVehicleUpdated(value) {
++                    if (!charge.waiting) return
++                    charge.voltsConfirmed = Math.abs(Number(value) - (charge.byTime ? 0 : charge.target)) < 0.0001
++                    charge.confirmIfReady()
++                }
++            }
++            Timer {
++                id: deadline
++                interval: 8000
++                onTriggered: charge.stopRequest(qsTr("Sem confirmação dos dois parâmetros. CHARGE cancelado."))
++            }
++
++            ColumnLayout {
++                width: Math.min(charge.maxContentAvailableWidth, ScreenTools.defaultFontPixelWidth * 46)
++                spacing: ScreenTools.defaultFontPixelHeight * 0.6
++                QGCComboBox {
++                    id: criterion
++                    Layout.fillWidth: true
++                    enabled: !charge.waiting
++                    model: [qsTr("Tempo em segundos"), qsTr("Tensão da bateria em volts")]
++                    onActivated: { amount.clear(); charge.errorText = "" }
++                }
++                QGCTextField {
++                    id: amount
++                    Layout.fillWidth: true
++                    enabled: !charge.waiting
++                    placeholderText: charge.byTime ? qsTr("1 a 86400 segundos inteiros") : qsTr("1,00 a 100,00 V")
++                    inputMethodHints: Qt.ImhFormattedNumbersOnly
++                    onTextChanged: charge.errorText = ""
++                }
++                QGCLabel {
++                    Layout.fillWidth: true
++                    wrapMode: Text.WordWrap
++                    text: charge.byTime ? qsTr("A contagem começa após a confirmação da posição na estação.")
++                                        : qsTr("A bateria 1 deve manter a tensão escolhida ou superior por 5 segundos.")
++                }
++                QGCLabel {
++                    Layout.fillWidth: true
++                    wrapMode: Text.WordWrap
++                    text: charge.errorText || (!charge.ready ? qsTr("Aguardando conexão e parâmetros do rover.")
++                          : !charge.supported ? qsTr("Requer firmware de estação com ST_ENABLE = 1.")
++                          : !charge.allowed ? qsTr("Confira o armamento e o modo do rover.")
++                          : charge.waiting ? qsTr("Confirmando os parâmetros com a Cube…")
++                          : charge.target > 0 ? qsTr("OK grava o critério na Cube e solicita CHARGE.")
++                          : qsTr("Informe um valor válido para continuar."))
++                }
++            }
++        }
++    }
+ 
++    // Offline regression check invoked only by --simple-boot-test.
++    function checkChargeEditor(): bool {
++        const dialog = chargeFactory.open({roverVehicle: null, originalMode: "Hold"})
++        if (!dialog) return false
++        const valid = !dialog.acceptButtonEnabled && dialog.target === 0 &&
++                      dialog.parseTarget(true, "7201") === 7201 &&
++                      dialog.parseTarget(true, "86400") === 86400 &&
++                      dialog.parseTarget(false, "53,27") === 53.27 &&
++                      dialog.parseTarget(false, "24.15") === 24.15 &&
++                      dialog.parseTarget(true, "2.5") === 0 &&
++                      dialog.parseTarget(true, "86401") === 0 &&
++                      dialog.parseTarget(false, "0") === 0 &&
++                      dialog.parseTarget(false, "100.01") === 0 &&
++                      dialog.parseTarget(false, "1.234") === 0
++        dialog.close()
++        return valid
++    }
++
++    //-- Global simple message dialog
+     function _showMessageDialogWorker(owner, dialogTitle, dialogText, buttons = Dialog.Ok, acceptFunction = null, closeFunction = null, bypassNavigationCheck = false) {
+         let dialog = simpleMessageDialogComponent.createObject(owner, { title: dialogTitle, text: dialogText, buttons: buttons, acceptFunction: acceptFunction, closeFunction: closeFunction, bypassNavigationCheck: bypassNavigationCheck })
+         dialog.open()
+diff --git a/src/MissionManager/MavCmdInfoCommon.json b/src/MissionManager/MavCmdInfoCommon.json
+index 7526e98..f6f336e 100644
+--- a/src/MissionManager/MavCmdInfoCommon.json
++++ b/src/MissionManager/MavCmdInfoCommon.json
+@@ -4,6 +4,37 @@
+     "fileType": "MavCmdInfo",
+ 
+     "mavCmdInfo": [
++        {
++            "id": 42702,
++            "rawName": "MAV_CMD_NAV_SCRIPT_TIME",
++            "friendlyName": "Estação de recarga",
++            "description": "DOCK e UNDOCK usam o ID da estação (-1 para automática). CHARGE usa o tempo em segundos ou a tensão em volts. Requer o firmware Rover com ST_ENABLE.",
++            "specifiesCoordinate": false,
++            "friendlyEdit": true,
++            "category": "Estação",
++            "param1": {
++                "label": "Ação",
++                "enumStrings": "DOCK,UNDOCK,CHARGE (s),CHARGE (V)",
++                "enumValues": "42,43,44,45",
++                "default": 42,
++                "decimalPlaces": 0
++            },
++            "param3": {
++                "label": "ID / s / V",
++                "default": -1,
++                "decimalPlaces": 2,
++                "min": -1,
++                "max": 65504
++            },
++            "param4": {
++                "label": "Protocolo",
++                "advanced": true,
++                "enumStrings": "Rover",
++                "enumValues": "716",
++                "default": 716,
++                "decimalPlaces": 0
++            }
++        },
+         {
+             "comment":              "MAV_CMD_NAV_LAST: Used for mission settings / planned home position waypoint",
+             "id":                   95,
+diff --git a/src/MissionManager/SimpleMissionItem.cc b/src/MissionManager/SimpleMissionItem.cc
+index 296d45e..0893744 100644
+--- a/src/MissionManager/SimpleMissionItem.cc
++++ b/src/MissionManager/SimpleMissionItem.cc
+@@ -171,6 +171,15 @@ void SimpleMissionItem::_connectSignals(void)
+     connect(this,                               &SimpleMissionItem::rawEditChanged,         this, &SimpleMissionItem::_rebuildFacts);
+     connect(this,                               &SimpleMissionItem::previousVTOLModeChanged,this, &SimpleMissionItem::_rebuildFacts);
+ 
++    // A station action changes the units of param3. Never reinterpret a
++    // station ID or an old timeout as a battery threshold.
++    connect(&_missionItem._param1Fact, &Fact::rawValueChanged, this, [this]() {
++        if (_missionItem.command() == static_cast<MAV_CMD>(42702) && qFuzzyCompare(_missionItem.param4(), 716.0)) {
++            _missionItem._param3Fact.setRawValue(_missionItem.param1() < 44 ? -1 : 0);
++            QMetaObject::invokeMethod(this, &SimpleMissionItem::_rebuildFacts, Qt::QueuedConnection);
++        }
++    });
++
+     // The following changes must signal currentVTOLModeChanged to cause a MissionController recalc
+     connect(this,                               &SimpleMissionItem::commandChanged,         this, &SimpleMissionItem::_signalIfVTOLTransitionCommand);
+     connect(&_missionItem._param1Fact,          &Fact::valueChanged,                        this, &SimpleMissionItem::_signalIfVTOLTransitionCommand);
+@@ -463,6 +472,13 @@ void SimpleMissionItem::_rebuildTextFieldFacts(void)
+                     if (!qIsNaN(userMax)) {
+                         paramMetaData->setRawUserMax(userMax);
+                     }
++                    if (command == static_cast<MAV_CMD>(42702) && i == 3 && qFuzzyCompare(_missionItem.param4(), 716.0)) {
++                        const int action = qRound(_missionItem.param1());
++                        paramFact->setName(action == 44 ? tr("Tempo (s)") : action == 45 ? tr("Tensão (V)") : tr("ID (-1 = automático)"));
++                        paramMetaData->setDecimalPlaces(action == 45 ? 2 : 0);
++                        paramMetaData->setRawMin(action >= 44 ? 1 : -1);
++                        paramMetaData->setRawMax(action == 44 ? 65504 : action == 45 ? 100 : 2048);
++                    }
+                     paramFact->setMetaData(paramMetaData);
+                     if (paramInfo->advanced()) {
+                         _textFieldFactsAdvanced.append(paramFact);
+diff --git a/src/QGCApplication.cc b/src/QGCApplication.cc
+index bf7ef5b..e1989f4 100644
+--- a/src/QGCApplication.cc
++++ b/src/QGCApplication.cc
+@@ -16,6 +16,9 @@
+ #include <QtSvg/QSvgRenderer>
+ 
+ #include "AppSettings.h"
++#include "PlanMasterController.h"
++#include "SimpleMissionItem.h"
++#include "MissionCommandTree.h"
+ #include "AudioOutput.h"
+ #include "ColoredSvgImageProvider.h"
+ #include "FollowMe.h"
+@@ -251,6 +254,47 @@ void QGCApplication::init()
+         const bool videoInitialized = _initVideo();
+         const bool qmlRootLoaded = _initQmlRootWindow();
+         _bootTestPassed = videoInitialized && qmlRootLoaded;
++        // Offline regression check, exclusively in --simple-boot-test.
++        const QString directory = qEnvironmentVariable("QGC_ROVER_TEST_PLANS");
++        if (_bootTestPassed && !directory.isEmpty()) {
++            AppSettings* settings = SettingsManager::instance()->appSettings();
++            settings->offlineEditingFirmwareClass()->setRawValue(QGCMAVLink::FirmwareClassArduPilot);
++            settings->offlineEditingVehicleClass()->setRawValue(QGCMAVLink::VehicleClassRoverBoat);
++            PlanMasterController plan;
++            plan.start();
++            const auto actions = MissionCommandTree::instance()->getCommandsForCategory(
++                plan.controllerVehicle(), QStringLiteral("Estação"), true);
++            SimpleMissionItem item(&plan, false, false);
++            item.setCommand(42702);
++            _bootTestPassed = !actions.isEmpty() && item.missionItem().param1() == 42 &&
++                              item.missionItem().param3() == -1 && item.missionItem().param4() == 716;
++            item.missionItem().setParam1(45);
++            QCoreApplication::sendPostedEvents(&item, QEvent::MetaCall);
++            _bootTestPassed &= item.missionItem().param3() == 0 && item.textFieldFacts()->count() == 1;
++            qWarning() << "Rover editor" << item.commandName() << "OK" << _bootTestPassed;
++            bool chargeOK = false;
++            _bootTestPassed &= _rootQmlObject() &&
++                               QMetaObject::invokeMethod(_rootQmlObject(), "checkChargeEditor", Q_RETURN_ARG(bool, chargeOK)) &&
++                               chargeOK;
++            qWarning() << "Rover Charge dialog OK" << chargeOK;
++            for (const QString &name : {QStringLiteral("tempo"), QStringLiteral("tensao"), QStringLiteral("repeticao")}) {
++                plan.loadFromFile(directory + "/ciclo_" + name + ".plan");
++                const QString saved = QDir::tempPath() + "/rover-" + name + ".plan";
++                _bootTestPassed &= plan.saveToFile(saved);
++                plan.loadFromFile(saved);
++                auto* items = plan.missionController()->visualItems();
++                bool valid = items->count() == (name == "repeticao" ? 6 : 4);
++                for (int i = 1; valid && i <= 3; ++i) {
++                    auto* step = qobject_cast<SimpleMissionItem*>(items->get(i));
++                    const int op = i == 1 ? 42 : i == 3 ? 43 : name == "tensao" ? 45 : 44;
++                    const double arg = i == 2 ? (op == 45 ? 11.5 : 2.0) : -1.0;
++                    valid = step && step->command() == 42702 && step->missionItem().param1() == op &&
++                            step->missionItem().param3() == arg && step->missionItem().param4() == 716;
++                }
++                qWarning() << "Rover plan" << name << "items" << items->count() << "OK" << valid;
++                _bootTestPassed &= valid;
++            }
++        }
+     } else if (!_runningUnitTests) {
+         _initForNormalAppBoot();
+     }
+diff --git a/src/QmlControls/FlightModeMenu.qml b/src/QmlControls/FlightModeMenu.qml
+index 9be5658..56e4d3c 100644
+--- a/src/QmlControls/FlightModeMenu.qml
++++ b/src/QmlControls/FlightModeMenu.qml
+@@ -21,7 +21,7 @@ QGCLabel {
+ 
+         MenuItem {
+             enabled: true
+-            onTriggered: currentVehicle.flightMode = text
++            onTriggered: mainWindow.requestFlightMode(currentVehicle, text)
+         }
+     }
+ 
+diff --git a/src/Toolbar/FlightModeIndicator.qml b/src/Toolbar/FlightModeIndicator.qml
+index af67e01..7a57a52 100644
+--- a/src/Toolbar/FlightModeIndicator.qml
++++ b/src/Toolbar/FlightModeIndicator.qml
+@@ -166,7 +166,7 @@ Item {
+                             } else {
+                                 //var controller = globals.guidedControllerFlyView
+                                 //controller.confirmAction(controller.actionSetFlightMode, modelData)
+-                                activeVehicle.flightMode = modelData
++                                mainWindow.requestFlightMode(activeVehicle, modelData)
+                                 mainWindow.closeIndicatorDrawer()
+                             }
+                         }
+diff --git a/src/Toolbar/FlightModeMenuIndicator.qml b/src/Toolbar/FlightModeMenuIndicator.qml
+index da1468a..61d21a5 100644
+--- a/src/Toolbar/FlightModeMenuIndicator.qml
++++ b/src/Toolbar/FlightModeMenuIndicator.qml
+@@ -97,7 +97,7 @@ RowLayout {
+                             Layout.fillWidth:   true
+ 
+                             onClicked: {
+-                                activeVehicle.flightMode = text
++                                mainWindow.requestFlightMode(activeVehicle, text)
+                                 indicatorDrawer.close()
+                             }
+                         }
+diff --git a/src/Toolbar/ModeIndicator.qml b/src/Toolbar/ModeIndicator.qml
+index 17331d5..301f0b4 100644
+--- a/src/Toolbar/ModeIndicator.qml
++++ b/src/Toolbar/ModeIndicator.qml
+@@ -20,7 +20,7 @@ QGCComboBox {
+     property var _flightModes:      _activeVehicle ? _activeVehicle.flightModes : [ ]
+ 
+     onActivated: (index) => {
+-        _activeVehicle.flightMode = _flightModes[index]
++        mainWindow.requestFlightMode(_activeVehicle, _flightModes[index])
+         currentIndex = -1
+     }
+ }

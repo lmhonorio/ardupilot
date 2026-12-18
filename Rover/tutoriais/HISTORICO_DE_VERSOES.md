@@ -1,5 +1,30 @@
 # Histórico de versões do rover
 
+## 18/12/2026 · Missões de estação e alinhamento final pelo FAST-LIO
+
+**Commit** `feat(rover): integra docking, recarga e saída em AUTO e prioriza o rumo no eixo`
+
+**Revisão de base** `e25193e55a` na branch `roverCitenel`. A interface correspondente é o [QGroundControl Herelink 068e229](https://github.com/Grin-UFJF/qgroundcontrol-herelink/commit/068e229c3aca67b46639a73b72e34ec9cf5e847f), na branch `rover-estacao`.
+
+### Operação e arquitetura
+
+- **Missão na Cube.** O operador pode programar entrada, recarga por segundos ou tensão e saída em uma mesma missão AUTO. O firmware reserva o perfil 716 de `MAV_CMD_NAV_SCRIPT_TIME` para as ações 42 a 45. A gravação preserva segundos inteiros e centésimos de volt. O seletor também permite Dock (8), Undock (17) e Charge (18) como operações independentes. O parâmetro `ST_ENABLE` habilita a integração. [Procedimento e protocolo](docking/ESTACAO_QGC.md) · [Sessão no firmware](../mode_station.cpp)
+- **Raspberry e Cube.** A Cube identifica a sessão e recebe comandos e confirmações da Raspberry por `NAMED_VALUE_INT`. A Raspberry registra o FAST-LIO no mapa salvo e valida o estacionamento antes da recarga e da ré. Durante a recarga, admite uma interrupção breve da localização por até 1,3 s após a confirmação inicial. A Cube reinicia a contagem se a confirmação faltar por mais de 0,8 s. Mudança de modo pelo operador cancela a sessão. A espera por tensão usa a bateria 1 e exige cinco segundos acima ou no limite. O sistema não aciona o carregador nem confirma a liberação mecânica. [Gerenciador](../mid360/mapa_web/estacao.py)
+- **Trajeto e mapScan.** O mapa registra o piso observado. A prévia mostra o acesso, o eixo, P2 a 3 m, P1 a 1 m e o destino. Com desvio, o planejador usa Dijkstra e pode retomar o eixo entre P2 e P1. A passagem por P1 exige duas poses recentes e erro lateral interpolado de até 5 cm. O controle mantém uma referência contínua ao cruzar P1. Nos últimos 65 cm a correção lateral perde peso progressivamente. Nos 20 cm finais, o giro corrige somente o rumo do eixo. A frenagem continua usando a distância, com confirmação da parada em até 5 cm. [Seguidor](../mid360/mapa_web/localizacao_xy.py) · [Mapa, prévia e proteção](mid360/MAPA_WEB.md)
+- **Supervisão no QGroundControl.** A barra indica a operação confirmada ao lado de AUTO. O painel exibe o critério de recarga, o valor programado, o estado do desvio e o raio de proteção. Com a entrada direta configurada no ensaio, o limite frontal era de 5 cm no MID360 até P1. Depois de P1, a parada frontal fica desligada. Esse raio pode ficar dentro do chassi. Confira o corredor e mantenha a supervisão pelo rádio. O perfil padrão do Compose habilita o desvio. [Publicação do painel](../mid360/mapa_web/painel_dock.py)
+- **Acionamento e infraestrutura.** O Lua trata as etapas da estação nos perfis CAN e PWM. O perfil CAN permite testar em MANUAL as rodas com retorno e mantém a exigência de retorno completo nas manobras automáticas. A rede inclui preferência por 5 GHz com sinal suficiente e configuração de horário por NTP. [Controle CAN](lua/CUBE_CAN.md) · [Rede](rede/REDE_DO_ROVER.md) · [Integração da IHM](mission_manager/GUIA_INTEGRACAO_IHM.md)
+
+### Verificação e pendências
+
+| Ensaio | Resultado |
+| --- | --- |
+| Estação no SITL isolado | 12 verificações passaram. Os planos por tempo, tensão e repetição terminaram em HOLD com confirmações simuladas. |
+| PC e Raspberry | 196 testes do mapa web passaram em cada configuração de desvio. Na Raspberry, 87 testes dirigidos passaram em contêiner isolado. Também passaram seis cenários Lua CAN e três testes do monitor de Wi-Fi no PC. |
+| QGC no Linux | Nove verificações offline passaram. Com a Cube desarmada em HOLD, o painel exibiu Tempo, 60 s, Desvio Não e Limite 5 cm. |
+| [Simulação do seguidor](../mid360/mapa_web/ensaio_alinhamento.py) | Nos mesmos 240 cenários, o erro angular mediano caiu de 1,50° para 0,42° e o máximo de 7,29° para 1,06°. O erro mediano em X,Y passou de 2,15 para 2,24 cm. Todos cruzaram P1 e pararam antes do plano final dentro de 5 cm. |
+
+O seguidor foi instalado com a Cube desarmada. Os resultados de alinhamento acima são de um modelo numérico simplificado. Ainda falta medir a precisão no piso com esta revisão e verificar a frenagem da ré, que já ultrapassou o alvo em ensaio físico.
+
 ## 17/12/2026 · Relocalização do rover em mapas com paredes repetidas
 
 **Commit** `feat(rover): confirma a localização no mapa com varreduras independentes`

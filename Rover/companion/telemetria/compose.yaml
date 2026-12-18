@@ -84,6 +84,9 @@ services:
     ipc: host
     restart: always
     environment:
+      MAVLINK20: '1'
+      DOCK_AVOIDANCE: "${DOCK_AVOIDANCE:-1}"
+      ROVER_SYSID: ${ROVER_SYSID:-1}
       LIO_DOCK_GATE: ${LIO_DOCK_GATE:-0}
       ROVER_DOCK_CAMERA_URL: ${ROVER_DOCK_CAMERA_URL:-http://192.168.1.5/docker}
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-20}
@@ -96,6 +99,23 @@ services:
       - ../config:/config:ro
       - ../docking-xy:/data
     command: [python, -u, /opt/mapa/ordem_xy.py, servir]
+  painel-dock:
+    image: rover-companion:mavros
+    container_name: rover-painel-dock
+    network_mode: host
+    ipc: host
+    restart: always
+    environment:
+      MAVLINK20: '1'
+      DOCK_AVOIDANCE: "${DOCK_AVOIDANCE:-1}"
+      ROVER_SYSID: ${ROVER_SYSID:-1}
+      ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-20}
+      FASTDDS_BUILTIN_TRANSPORTS: UDPv4
+      OPENBLAS_NUM_THREADS: '1'
+    volumes:
+      - ../source/mid360/mapa_web:/opt/mapa:ro
+      - ../docking-xy:/data:ro
+    command: [python, -u, /opt/mapa/painel_dock.py]
   missao-dock:
     image: rover-companion:mavros
     container_name: rover-missao-dock
@@ -104,6 +124,9 @@ services:
     ipc: host
     restart: always
     environment:
+      MAVLINK20: '1'
+      DOCK_AVOIDANCE: "${DOCK_AVOIDANCE:-1}"
+      ROVER_SYSID: ${ROVER_SYSID:-1}
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-20}
       FASTDDS_BUILTIN_TRANSPORTS: UDPv4
       OPENBLAS_NUM_THREADS: '1'

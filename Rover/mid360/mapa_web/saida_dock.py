@@ -86,10 +86,13 @@ class DockReference:
         self.registration = None
         self.flip = np.array([1, m['sign'], m['sign']], dtype=np.float32)
         self.history = []
+        self.outside_station = False
 
     def observe(self, ts, scan, odom):
+        self.outside_station = False
         raw = self.geom.lidar_pose(odom)
         if raw is None or math.dist(raw[:2], self.route.charge) > 1.20:
+            self.outside_station = raw is not None
             self.history.clear()
             self.registration = None
             return
@@ -100,6 +103,7 @@ class DockReference:
         except ValueError:
             self.history.clear()
             return
+        self.outside_station = not self.route.inside(pose)
         if math.dist(pose[:2], self.route.charge) > .20:
             self.history.clear()
             return
@@ -113,13 +117,16 @@ class DockReference:
                     abs(math.remainder(p[3]-self.history[0][2][3], 2*math.pi)) <= math.radians(3)
                     for _, _, p in self.history))
 
-    def dispatch(self):
+    def dispatch(self, *, station_token=None):
         ts, raw, pose = self.history[-1]
         if not self.route.inside(pose):
             raise ValueError('Rover dentro da estação, mas desalinhado para a ré')
         m = self.meta
         request = {k: m[k] for k in ('version','collection','frame','map_id','sign','yaw',
                                       'origin','exclusion','wall')}
+        if station_token is not None:
+            request['station_token'] = station_token
+        request['floor_runs'] = m.get('floor_runs', [])
         request['tag_id'] = m.get('tag_id', m['map_id'])
         request.update(kind='saida', id=uuid.uuid4().hex, stamp=ts, pose=raw,
                        charging_xy=self.route.charge.tolist(), goal=self.route.points[-1],

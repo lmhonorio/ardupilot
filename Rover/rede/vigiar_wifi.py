@@ -55,6 +55,22 @@ def visiveis():
     return result
 
 
+def candidato_5ghz(ssid, scan):
+    """Seleciona um AP do mesmo SSID com sinal suficiente para a nuvem."""
+    candidates = []
+    for line in scan.splitlines()[1:]:
+        fields = line.split("\t", 4)
+        if len(fields) != 5 or fields[4] != ssid:
+            continue
+        bssid, freq, signal = fields[:3]
+        try:
+            if 5000 <= int(freq) < 5900 and -67 <= int(signal) < 0:
+                candidates.append((int(signal), bssid))
+        except ValueError:
+            continue
+    return max(candidates)[1] if candidates else None
+
+
 def main():
     cfg = yaml.safe_load(Path("/etc/netplan/99-rover-rede.yaml").read_text())
     order = list(cfg["network"]["wifis"]["wlan0"]["access-points"])
@@ -62,6 +78,8 @@ def main():
     bad_since = None
     last_ssid = None
     attempts = {}
+    next_band_scan = 0.
+    band_scan_pending = False
     stage = 0
     while True:
         now = time.monotonic()
@@ -76,6 +94,7 @@ def main():
         if ssid != last_ssid:
             print("Associação:", ssid or "desconectada", flush=True)
             last_ssid = ssid
+            band_scan_pending = False
         if ssid and gateway_ok():
             bad_since, stage = None, 0
         else:
@@ -95,6 +114,17 @@ def main():
                 print("Renovando DHCP em wlan0", flush=True)
                 run("networkctl", "renew", "wlan0")
                 stage = 1
+        if ssid == order[0] and state.get("freq", "").startswith("24"):
+            if band_scan_pending:
+                band_scan_pending = False
+                candidate = candidato_5ghz(ssid, wpa("scan_results"))
+                if candidate and wpa("roam", candidate) == "OK":
+                    print("Solicitada associação em 5 GHz a", candidate, flush=True)
+            elif now >= next_band_scan:
+                next_band_scan = now + 180
+                band_scan_pending = wpa("scan") == "OK"
+        else:
+            band_scan_pending = False
         if ssid != order[0]:
             wpa("scan")
             time.sleep(4)

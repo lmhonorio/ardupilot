@@ -174,7 +174,7 @@ const AP_Param::Info Rover::var_info[] = {
 
     // @Param: MODE1
     // @DisplayName: Mode1
-    // @Values: 0:Manual,1:Acro,3:Steering,4:Hold,5:Loiter,6:Follow,7:Simple,8:Dock,9:Circle,10:Auto,11:RTL,12:SmartRTL,15:Guided
+    // @Values: 0:Manual,1:Acro,3:Steering,4:Hold,5:Loiter,6:Follow,7:Simple,8:Dock,9:Circle,10:Auto,11:RTL,12:SmartRTL,15:Guided,17:Undock,18:Charge
     // @User: Standard
     // @Description: Driving mode for switch position 1 (910 to 1230 and above 2049)
     GSCALAR(mode1,           "MODE1",         (int8_t)Mode::Number::MANUAL),
@@ -698,6 +698,29 @@ const AP_Param::GroupInfo ParametersG2::var_info[] = {
     // @Values: 0:Outside station,1:Docking or inside station
     // @User: Advanced
     AP_GROUPINFO("DOCK_LOCK", 58, ParametersG2, dock_lock, 0),
+
+    // @Param: ST_ENABLE
+    // @DisplayName: Companion station modes
+    // @Description: Replace native Dock with companion docking and enable Undock, Charge and station mission items.
+    // @Values: 0:Disabled,1:Enabled
+    // @User: Advanced
+    AP_GROUPINFO("ST_ENABLE", 59, ParametersG2, station_enable, 0),
+
+    // @Param: ST_CHG_SEC
+    // @DisplayName: Direct Charge waiting time
+    // @Description: Time in seconds for direct Charge. Set exactly one of ST_CHG_SEC and ST_CHG_V.
+    // @Units: s
+    // @Range: 0 86400
+    // @User: Standard
+    AP_GROUPINFO("ST_CHG_SEC", 60, ParametersG2, station_seconds, 0),
+
+    // @Param: ST_CHG_V
+    // @DisplayName: Direct Charge voltage
+    // @Description: Primary battery voltage required for five seconds. Zero disables the voltage criterion.
+    // @Units: V
+    // @Range: 0 100
+    // @User: Standard
+    AP_GROUPINFO("ST_CHG_V", 61, ParametersG2, station_volts, 0),
 
     AP_GROUPEND
 };

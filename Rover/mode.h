@@ -19,15 +19,15 @@ public:
         LOITER       = 5,
         FOLLOW       = 6,
         SIMPLE       = 7,
-#if MODE_DOCK_ENABLED == ENABLED
         DOCK         = 8,
-#endif
         CIRCLE       = 9,
         AUTO         = 10,
         RTL          = 11,
         SMART_RTL    = 12,
         GUIDED       = 15,
         INITIALISING = 16,
+        UNDOCK       = 17,
+        CHARGE       = 18,
     };
 
     // Constructor
@@ -236,6 +236,43 @@ public:
 };
 
 
+// A station item retains AUTO mission ownership. Direct mode requests use
+// exactly the same session, but return to HOLD when the action completes.
+class StationSession {
+public:
+    enum Action : uint8_t { DOCK=42, UNDOCK=43, TIME=44, VOLTS=45 };
+    static constexpr uint16_t MAGIC = 716;
+    bool begin(uint8_t action, float arg, bool mission);
+    void receive(const mavlink_named_value_int_t &msg);
+    void update();
+    void cancel() { token = 0; }
+    bool active() const { return token != 0; }
+    bool complete() const { return done && active(); }
+    bool in_auto() const { return mission && active(); }
+    bool moving() const { return active() && !held && !done && !failed && motion; }
+private:
+    uint32_t token, started, report, alive, move_ms, stable_ms, progress_ms;
+    uint16_t sequence;
+    uint8_t action;
+    float arg;
+    bool mission, motion, held, done, failed, accepted;
+};
+
+class ModeStation : public Mode {
+public:
+    explicit ModeStation(Number id) : number(id) {}
+    Number mode_number() const override { return number; }
+    const char *name4() const override { return number == Number::DOCK ? "DOCK" : number == Number::UNDOCK ? "UNDO" : "CHRG"; }
+    bool is_autopilot_mode() const override { return true; }
+    bool allows_arming() const override { return false; }
+    void update() override;
+protected:
+    bool _enter() override;
+    void _exit() override;
+private:
+    Number number;
+};
+
 class ModeAuto : public Mode
 {
 public:
@@ -251,7 +288,7 @@ public:
     bool is_autopilot_mode() const override { return true; }
 
     // return if external control is allowed in this mode (Guided or Guided-within-Auto)
-    bool in_guided_mode() const override { return _submode == SubMode::Guided || _submode == SubMode::NavScriptTime; }
+    bool in_guided_mode() const override { return _submode == SubMode::Guided || (_submode == SubMode::NavScriptTime && !station_item); }
 
     // return heading (in degrees) and cross track error (in meters) for reporting to ground station (NAV_CONTROLLER_OUTPUT message)
     float wp_bearing() const override;
@@ -304,6 +341,10 @@ protected:
         NavScriptTime,     // accept targets from lua scripts while NAV_SCRIPT_TIME commands are executing
         Circle,            // circle a given location
     } _submode;
+    bool station_item;
+    bool station_mission;
+    bool station_inside;
+    bool station_abort;
 
 private:
 

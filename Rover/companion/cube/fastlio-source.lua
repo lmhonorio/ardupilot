@@ -11,7 +11,18 @@ local function update()
         last_switch = switch
         if switch == 1 or switch == 2 then lease = now else lease = nil end
     end
-    local dock = lease and (now-lease):tofloat() < 3000 and vehicle:get_mode() == 15 and arming:is_armed()
+    local vehicle_mode = vehicle:get_mode()
+    -- 716 distinguishes a station item from legacy NAV_SCRIPT_TIME scripts.
+    local station_drive = vehicle_mode == 17 or (vehicle_mode == 8 and param:get("ST_ENABLE") == 1)
+    local station_charge = vehicle_mode == 18
+    if vehicle_mode == 10 and param:get("ST_ENABLE") == 1 then
+      local id, action, _, protocol = vehicle:nav_script_time()
+      if id and protocol == 716 then
+        station_drive = action == 42 or action == 43
+        station_charge = not station_drive
+      end
+    end
+    local dock = lease and (now-lease):tofloat() < 3000 and (vehicle_mode == 15 or (station_drive and not station_charge)) and arming:is_armed()
     local active = ahrs:get_posvelyaw_source_set()
     local has_lio = visual_odom:healthy()
     if has_lio then

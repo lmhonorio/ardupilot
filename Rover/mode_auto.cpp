@@ -14,6 +14,7 @@ bool ModeAuto::_enter()
         return false;
     }
 
+    station_item = station_mission = station_inside = station_abort = false;
     // initialise waypoint navigation library
     g2.wp_nav.init();
 
@@ -40,6 +41,10 @@ bool ModeAuto::_enter()
 
 void ModeAuto::_exit()
 {
+    if (rover.station.in_auto()) {
+        rover.station.cancel();
+    }
+    station_item = false;
     // stop running the mission
     if (mission.state() == AP_Mission::MISSION_RUNNING) {
         mission.stop();
@@ -50,6 +55,9 @@ void ModeAuto::update()
 {
     // Also cover the interlock being asserted while AUTO is already active.
     if (g2.dock_lock != 0) {
+        if (station_item) {
+            rover.set_mode(rover.mode_hold, ModeReason::MISSION_END);
+        }
         mission.stop();
         stop_vehicle();
         return;
@@ -87,6 +95,13 @@ void ModeAuto::update()
         }
 
         mission.update();
+    }
+
+    if (station_abort || (station_item && (mission.state() != AP_Mission::MISSION_RUNNING ||
+        mission.get_current_nav_id() != MAV_CMD_NAV_SCRIPT_TIME))) {
+        rover.mode_hold.update();
+        rover.set_mode(rover.mode_hold, ModeReason::MISSION_END);
+        return;
     }
 
     switch (_submode) {
@@ -147,7 +162,11 @@ void ModeAuto::update()
             break;
 
         case SubMode::NavScriptTime:
-            rover.mode_guided.update();
+            if (station_item) {
+                rover.station.update();
+            } else {
+                rover.mode_guided.update();
+            }
             break;
 
         case SubMode::Circle:
@@ -529,6 +548,20 @@ bool ModeAuto::start_command(const AP_Mission::Mission_Command& cmd)
     }
 #endif
 
+    if (AP_Mission::is_nav_cmd(cmd)) {
+#if AP_SCRIPTING_ENABLED
+        const auto &item = cmd.content.nav_script_time;
+        const bool station_cmd = cmd.id == MAV_CMD_NAV_SCRIPT_TIME &&
+                                 is_equal(item.arg2.get(), float(StationSession::MAGIC));
+        if (station_item || (station_inside && cmd.id != MAV_CMD_NAV_DELAY &&
+            (!station_cmd || item.command == StationSession::DOCK))) {
+            gcs().send_text(MAV_SEVERITY_ERROR, "Station: invalid sequence, HOLD");
+            station_abort = true;
+            return true;
+        }
+#endif
+    }
+
     switch (cmd.id) {
     case MAV_CMD_NAV_WAYPOINT:  // Navigate to Waypoint
         return do_nav_wp(cmd, false);
@@ -636,6 +669,11 @@ void ModeAuto::exit_mission()
     // send message
     gcs().send_text(MAV_SEVERITY_NOTICE, "Mission Complete");
 
+    if (station_mission) {
+        start_stop();
+        station_abort = true; // switch only after mission.update() returns
+        return;
+    }
     if (g2.mis_done_behave == MIS_DONE_BEHAVE_LOITER && start_loiter()) {
         return;
     }
@@ -1040,8 +1078,9 @@ void ModeAuto::do_guided_limits(const AP_Mission::Mission_Command& cmd)
 // start accepting position, velocity and acceleration targets from lua scripts
 void ModeAuto::do_nav_script_time(const AP_Mission::Mission_Command& cmd)
 {
-    // call regular guided flight mode initialisation
-    if (rover.mode_guided.enter()) {
+    const auto &item = cmd.content.nav_script_time;
+    station_item = is_equal(item.arg2.get(), float(StationSession::MAGIC));
+    if (station_item || rover.mode_guided.enter()) {
         _submode = SubMode::NavScriptTime;
         nav_scripting.done = false;
         nav_scripting.id++;
@@ -1052,6 +1091,16 @@ void ModeAuto::do_nav_script_time(const AP_Mission::Mission_Command& cmd)
         nav_scripting.arg2 = cmd.content.nav_script_time.arg2.get();
         nav_scripting.arg3 = cmd.content.nav_script_time.arg3;
         nav_scripting.arg4 = cmd.content.nav_script_time.arg4;
+        if (station_item) {
+            station_mission = true;
+            rover.station.cancel();
+            if (cmd.p1 && item.command >= StationSession::TIME) {
+                nav_scripting.arg1 = item.command == StationSession::VOLTS ? cmd.p1 / 100.0f : float(cmd.p1);
+            }
+            if (item.timeout_s != 0 || !rover.station.begin(item.command, nav_scripting.arg1, true)) {
+                gcs().send_text(MAV_SEVERITY_ERROR, "Station item rejected");
+            }
+        }
     } else {
         // for safety we set nav_scripting to done to protect against the mission getting stuck
         nav_scripting.done = true;
@@ -1061,6 +1110,16 @@ void ModeAuto::do_nav_script_time(const AP_Mission::Mission_Command& cmd)
 // check if verify_nav_script_time command has completed
 bool ModeAuto::verify_nav_script_time()
 {
+    if (station_item) {
+        if (!rover.station.complete() || !rover.arming.is_armed()) {
+            return false;
+        }
+        station_inside = nav_scripting.command != StationSession::UNDOCK;
+        rover.station.cancel();
+        station_item = false;
+        start_stop();
+        return true;
+    }
     // if done or timeout then return true
     if (nav_scripting.done ||
         ((nav_scripting.timeout_s > 0) &&

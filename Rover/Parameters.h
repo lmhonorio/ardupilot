@@ -435,6 +435,9 @@ public:
 
     // Companion docking interlock. Persist until confirmed outside the station.
     AP_Int8 dock_lock;
+    AP_Int8 station_enable;
+    AP_Int32 station_seconds;
+    AP_Float station_volts;
 
     class ModeCircle mode_circle;
 };

@@ -18,6 +18,9 @@ def marker(plan, *, legacy_home=False):
     from ciclo_dock import cycle_plan
     if not plan or not plan.waypoints:
         return None
+    from estacao import native_plan
+    if native_plan(plan):
+        return None
     cycle = cycle_plan(plan)
     expected = cycle.entry if cycle else len(plan.waypoints)-1
     while not cycle and expected > 0 and plan.waypoints[expected].command == 2501:
@@ -77,8 +80,9 @@ class MissionFeed:
         return self.plan if now-self.received < 5 else None
 
 
-def nearest_order(monitor, still_active, *, required_tag=None):
+def nearest_order(monitor, still_active, *, required_tag=None, select_tag=None):
     from common.ros_cloud import cloud_xyz
+    import cobertura
     from mapa_salvo import SavedReference
     from servidor import Map
 
@@ -89,6 +93,8 @@ def nearest_order(monitor, still_active, *, required_tag=None):
         raise ValueError('Cadastro de mapa inconsistente')
     digest = hashlib.sha256(payload).hexdigest()
     stations = orders.map_stations(saved)
+    if select_tag is not None:
+        stations = {k: s for k, s in stations.items() if s['tag_id'] == select_tag}
     if not stations:
         raise ValueError('Cadastre um destino de recarga no mapa ativo.')
     live = Map(saved['yaw'], saved['sign'] == -1, saved['origin'])
@@ -147,7 +153,8 @@ def nearest_order(monitor, still_active, *, required_tag=None):
                 raise ValueError(f"A estação mais próxima é {station['tag_id']}, esperada {required_tag}")
             origin, inverse = reference.inverse_frame()
             local = reference.station_layer()[str(station['tag_id'])]
-            meta = dict(version=1, id=uuid.uuid4().hex, kind='docking', collection=live.collection,
+            meta = dict(version=1, floor_runs=cobertura.reframe(saved.get("floor_runs", []),origin,inverse),
+                        id=uuid.uuid4().hex, kind='docking', collection=live.collection,
                         frame='camera_init', stamp=ts, pose=raw, map_id=key, tag_id=station['tag_id'],
                         registration_source=fix['source'], map_pose=fix['pose'], registration_residual_m=fix['residual'],
                         localization='fast_lio_map', sign=saved['sign'], origin=saved['origin'],
@@ -165,7 +172,7 @@ def submit_nearest(meta, points, retry_claim=None):
     return orders.receive(packet, hashlib.sha256(packet).hexdigest(), retry_claim=retry_claim)
 
 
-def main(check_id=None, *, dispatch=False, collection=None):
+def main(check_id=None, *, dispatch=False, collection=None, preview_p2=False):
     from executar_xy import domain
     with domain('observar_comando_dock', int(os.getenv('ROS_DOMAIN_ID',20))) as node:
         if check_id is not None or dispatch:
@@ -199,6 +206,13 @@ def main(check_id=None, *, dispatch=False, collection=None):
                 if not authorized():
                     raise ValueError('O estado da Cube mudou durante a localização.')
                 print(json.dumps(submit_nearest(meta, points)), flush=True)
+            elif preview_p2:
+                from executar_xy import navigate
+                report = navigate(meta, points, lambda: False, lambda **kw: None, passive=True)
+                print(json.dumps(dict(map_id=meta['map_id'], tag_id=meta['tag_id'],
+                                      frame='camera_init', pose=report['pose'], p2=meta['approach_points'][0],
+                                      p2_staging=report.get('p2_staging', False), p2_rejoin=report.get('p2_rejoin'),
+                                      via_p2=report.get('via_p2', []))), flush=True)
             else:
                 print(json.dumps(dict(map_id=meta['map_id'], tag_id=meta['tag_id'], goal=meta['goal'],
                                       source=meta['registration_source'], pose=meta['pose'], map_pose=meta['map_pose'],
@@ -238,6 +252,8 @@ def _manage(node, feed, monitor, edge, mode_client):
                     and -.05 <= time.time()-stamp(msg) < 2 else None)
             return mode, edge.changes
 
+    from estacao import StationManager, native_plan
+    station = StationManager(node)
     consumed = exit_job = retry_from = reported_wait = None
     recognized = ()
     while True:
@@ -274,8 +290,14 @@ def _manage(node, feed, monitor, edge, mode_client):
             recognized = present
             if present:
                 node.get_logger().info(f'FAST-LIO confirma o rover no ponto de recarga: {present}')
+        if station.poll(monitor, refs):
+            edge.pending = False
+            continue
         initial = read_state()
         if initial[0] != 'AUTO':
+            continue
+        plan = feed.refresh()
+        if not plan or native_plan(plan):
             continue
         if edge.pending and edge.ready_since is not None:
             if refs:
@@ -353,7 +375,13 @@ def _manage(node, feed, monitor, edge, mode_client):
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--verificar',type=int,metavar='ID',help='Testar percepção e localização sem atuar')
-    parser.add_argument('--mais-proxima', action='store_true')
+    options = parser.add_mutually_exclusive_group()
+    options.add_argument('--verificar',type=int,metavar='ID',help='Testar percepção e localização sem atuar')
+    options.add_argument('--planejar-p2',type=int,metavar='ID',help='Verificar a rota até P2 sem atuar')
+    options.add_argument('--mais-proxima', action='store_true')
     args = parser.parse_args()
-    main(args.verificar, dispatch=args.mais_proxima)
+    try:
+        main(args.verificar if args.planejar_p2 is None else args.planejar_p2,
+             dispatch=args.mais_proxima, preview_p2=args.planejar_p2 is not None)
+    except ValueError as exc:
+        parser.exit(1, f'{exc}\n')

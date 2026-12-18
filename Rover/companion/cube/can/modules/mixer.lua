@@ -413,6 +413,28 @@ function MX.step()
   end
 
   local vehicle_mode = vehicle:get_mode()
+  -- 716 distinguishes a station item from legacy NAV_SCRIPT_TIME scripts.
+  local station_drive = vehicle_mode == 17 or (vehicle_mode == 8 and param:get("ST_ENABLE") == 1)
+  local station_charge = vehicle_mode == 18
+  if vehicle_mode == 10 and param:get("ST_ENABLE") == 1 then
+    local id, action, _, protocol = vehicle:nav_script_time()
+    if id and protocol == 716 then
+      station_drive = action == 42 or action == 43
+      station_charge = not station_drive
+    end
+  end
+  if station_charge then
+    guided_stamp, guided_left, guided_right = nil, 0, 0
+    apply(0, 0)
+    return modePeriod(40)
+  elseif station_drive then
+    if R.can_selected() then
+      guidedMode()
+    else
+      internalControl(60)
+    end
+    return modePeriod(20)
+  end
   if vehicle_mode ~= DRIVING_MODES.GUIDED then
     guided_stamp, guided_left, guided_right = nil, 0, 0
   end

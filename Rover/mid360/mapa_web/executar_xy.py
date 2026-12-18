@@ -12,13 +12,16 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import PointCloud2
 from std_msgs.msg import Bool
 
+import cobertura
+from acesso_p2 import (AcessoP2, avoidance_enabled, direct_path, floor_radius, immediate_contact,
+                       obstacle_on_axis, protection_radius)
 from common.ros_cloud import cloud_xyz
 from docking_apriltag.entrar import Controle, stamp
 from dominio_ros import domain
 from filtro_movimento import FiltroMovimento
-from localizacao_xy import (DOCK_ARRIVAL_M, Localizacao, ParadaXY, Percurso, SaidaDock,
+from localizacao_xy import (DOCK_ARRIVAL_M, P2_ENTRY_RADIUS_M, P2_DRIFT_RADIUS_M, command, Localizacao, ParadaXY, Percurso, SaidaDock,
                             dock_cost, dock_stop_requested, load_p2_calibration)
-from ordem_xy import ROOT
+from ordem_xy import ROOT, floor_segment_checker
 from recuperacao_dock import StableFix, wait_fix
 from servidor import Map
 
@@ -49,12 +52,22 @@ class DockTelemetry:
             self.logger.warning(f'Envio dos erros de docking ao MAVROS falhou: {exc}')
 
 
+def direct_proximity_enabled(approach, measured):
+    """Only a confirmed crossing in this job releases the final approach."""
+    if approach.index != 2 or approach.p1_error is None:
+        return True
+    # Recheck the current side of P1 after a stop or relocalization.
+    delta = np.asarray(measured[:2]) - approach.points[1]
+    return not (float(delta @ approach.arrival.axis) >= 0.)
+
+
 def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
     registration = Localizacao(reference)
     motion = None
     filter_until = -math.inf
     geometry = Map(meta['yaw'], meta['sign'] == -1, meta['origin'])
     initial_pose = resume['raw'] if resume else meta['pose']
+    native = meta.get('station_token')
     exiting = meta.get('kind') == 'saida'
     docking = meta.get('kind') == 'docking'
     if exiting:
@@ -64,9 +77,16 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
     else:
         calibration = load_p2_calibration(ROOT / 'giro_p2.json') if docking else None
         approach = Percurso(meta['goal'], meta['wall'] if meta.get('wall_center') is not None else None,
-                            p2_calibration=calibration)
+                            p2_calibration=calibration, require_p1=docking)
     if docking and approach.heading is None:
         raise ValueError('Entrada exige um eixo da estação cadastrado')
+    floor = cobertura.from_runs(meta.get('floor_runs', []))
+    floor_covers = floor_segment_checker(meta, floor)
+    radius = protection_radius(meta['exclusion'], docking=docking)
+    survey_radius = floor_radius(radius) if docking else radius
+    direct = docking and not avoidance_enabled()
+    access = AcessoP2(reference, approach, meta['wall'], meta['exclusion'],floor,
+                      native_floor=floor_covers if meta.get('map_pose') is not None else None) if docking and not direct else None
     flip = np.array([1, meta['sign'], meta['sign']], dtype=np.float32)
     latest = None
     def pair(scan, odom):
@@ -94,7 +114,15 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
             node = stack.enter_context(domain('controlar_docking_xy', int(os.getenv('ROS_DOMAIN_ID', 20))))
             from home_xy import HomeDestino
             home = None if exiting else HomeDestino(node, meta)
-            ctl = Controle(node)
+            if native:
+                from estacao import StationControl
+                ctl = StationControl(node, native, exiting)
+            else:
+                ctl = Controle(node)
+
+            def held():
+                return ctl.held() if native else ctl.state.mode == 'HOLD'
+
 
             def select_filter(message):
                 nonlocal filter_until
@@ -103,7 +131,7 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
 
             node.create_subscription(Bool, '/mapscan/motion_filter_enabled', select_filter, 1)
 
-            if docking and os.getenv('LIO_DOCK_GATE') == '1':
+            if native or (docking and os.getenv('LIO_DOCK_GATE') == '1'):
                 from externalnav_dock import DockSource
                 source = DockSource(node)
 
@@ -117,6 +145,13 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                         if waiting_for_source is None:
                             waiting_for_source = time.monotonic()
                             update(message='Aguardando confirmação ExternalNav da Cube', externalnav_ready=False)
+                if (v or w) and last_position is not None:
+                    x,y,_,yaw = last_position
+                    reach = math.copysign(abs(v)*.6, v)
+                    ahead = [x+reach*math.cos(yaw), y+reach*math.sin(yaw)]
+                    if not floor_covers(last_position,ahead,survey_radius):
+                        ctl.velocity(0.,0.)
+                        raise ValueError('Comando bloqueado na borda do piso mapeado.')
                 ctl.velocity(v, w)
                 if motion is not None:
                     motion.sent(time.time(), v, w)
@@ -151,6 +186,8 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
         final_retried = False
 
         def dock_needs_hold(pose):
+            if approach.index != len(approach.points)-1:
+                return False
             remaining = float((approach.arrival.goal - pose[:2]) @ approach.arrival.axis)
             return dock_stop_requested(math.dist(approach.arrival.goal, pose[:2]), remaining)
 
@@ -159,13 +196,14 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
             nonlocal motion, matches, v, w, hold_since, hold_start_monotonic, terminal_result, awaiting_lidar_since, first_failure
             nonlocal best_angle, best_distance, best_lateral, resumes, approach
             anchor = last_position if last_position is not None else initial_pose
-            final_leg = approach.index == len(approach.points)-1
+            interrupted_leg = approach.index
+            passage_error = approach.p1_error
             def authorize():
                 with ctl.lock:
                     ctl.check()
-                    if ctl.phase != 'hold_do_executor' or ctl.state.mode != 'HOLD' or cancelled():
+                    if ctl.phase != 'hold_do_executor' or not held() or cancelled():
                         raise ValueError('Recuperação cancelada pelo operador')
-                    if ctl.node.count_publishers('/mavros/setpoint_raw/local') > 1:
+                    if ctl.node.count_publishers('/mavros/setpoint_raw/local') > (0 if native else 1):
                         raise ValueError('Outro controlador assumiu a saída')
                 if mission:
                     plan = mission.refresh()
@@ -218,10 +256,12 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                 previous_raw, previous_stamp, last_position = raw, ts, pose
                 # Discard speed, pivot and arrival histories from before braking.
                 approach = Percurso(meta['goal'], meta.get('wall') if meta.get('wall_center') is not None else None,
-                                    p2_calibration=calibration)
-                if final_leg:
-                    approach.index = len(approach.points)-1
-                    approach.choose_start = False
+                                    p2_calibration=calibration, require_p1=docking)
+                if access is not None:
+                    access.reset()
+                approach.choose_start = False  # Retome a fase já iniciada, inclusive durante um contorno.
+                approach.index = interrupted_leg
+                approach.p1_error = passage_error
                 measured_arrival.reset()
                 hold_check.reset()
                 hold_since = awaiting_lidar_since = first_failure = None
@@ -252,7 +292,7 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                     if docking:
                         ctl.check()
                     state = ctl.state
-                    if (not state.connected or state.mode != 'HOLD' or
+                    if (not state.connected or not held() or
                             not -.05 <= time.time()-stamp(state) < 2.5):
                         raise ValueError('Cube deixou de confirmar HOLD durante a medição final')
                 if docking and now-hold_start_monotonic > 8.:
@@ -262,7 +302,7 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                 if not docking and now-hold_start_monotonic > 6:
                     raise ValueError('Parada final instável em HOLD. Confira o erro X,Y e o rumo no mapa.')
             elif ctl is not None:
-                if now-started < 4 and (ctl.state is None or not ctl.pub.get_subscription_count()):
+                if now-started < 4 and (ctl.state is None or not ctl.pub.get_subscription_count() or (native and not ctl.request())):
                     time.sleep(.03)
                     continue
                 with ctl.lock:
@@ -278,11 +318,11 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                             continue
                         if not matches_handoff(plan, meta):
                             raise ValueError('Comando da missão mudou antes do docking')
-                    elif ctl.state.mode != 'GUIDED':
+                    elif not native and ctl.state.mode != 'GUIDED':
                         raise ValueError('Operador deve selecionar GUIDED')
                     if ctl.phase == 'preparo' and mission is None:
                         ctl.request_guided()
-                    if ctl.node.count_publishers('/mavros/setpoint_raw/local') > 1:
+                    if ctl.node.count_publishers('/mavros/setpoint_raw/local') > (0 if native else 1):
                         raise ValueError('Outro controlador está publicando velocidades')
             sample = latest
             if sample and sample[0] != previous_stamp:
@@ -307,8 +347,9 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                     if not -.1 <= time.time()-ts < .55:
                         raise ValueError('Varredura atrasada')
                     previous_correction = registration.correction.copy()
+                    scan_points = cloud_xyz(scan) * flip
                     measured, residual = registration.track(
-                        cloud_xyz(scan) * flip, raw, meta['exclusion'],
+                        scan_points, raw, meta['exclusion'],
                         tag_registered=docking and meta.get('registration_source') == 'apriltag_lidar')
                     if time.time()-ts > .55:
                         registration.correction = previous_correction
@@ -368,6 +409,9 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                             result['p2_heading_error_deg'] = approach.p2_heading_error_deg
                         if telemetry and (hold_since is None or ts > hold_since):
                             telemetry.measure(result)
+                    if docking:
+                        result.update(p1_confirmed=approach.p1_error is not None, p1_error_cm=(
+                            100*approach.p1_error if approach.p1_error is not None else None))
                     if hold_since is not None:
                         # Ignore scans acquired before the Cube acknowledged HOLD.
                         if ts > hold_since and matches >= 3:
@@ -387,7 +431,7 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                                         def em_hold():
                                             with ctl.lock:
                                                 state = ctl.state
-                                                return (state.connected and state.mode == 'HOLD' and not cancelled()
+                                                return (state.connected and held() and not cancelled()
                                                         and -.05 <= time.time()-stamp(state) < 2.5)
                                         try:
                                             from medicao_final_dock import medir_apos_hold
@@ -398,10 +442,12 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                                             result['erro_log_tag2'] = str(exc)
                                             node.get_logger().error(f'Falha ao registrar distância da tag 2: {exc}')
                                     if inside:
-                                        return dict(result, stage='parada final em HOLD', hold_confirmed=True,
+                                        return dict(result, stage='parada final na estação' if native else 'parada final em HOLD',
+                                                    hold_confirmed=True,
                                                     final_pose_stable=True, recovering=False, checking_final_hold=False,
                                                     arrival_tolerance_m=DOCK_ARRIVAL_M,
-                                                    message='HOLD e repouso até 5 cm do destino confirmados pelo FAST-LIO')
+                                                    message=('Frenagem na estação' if native else 'HOLD') +
+                                                            ' e repouso até 5 cm do destino confirmados pelo FAST-LIO')
                                     if final_retried or dock_needs_hold(measured):
                                         update(**dict(result, hold_confirmed=True, final_pose_stable=True,
                                                       checking_final_hold=False, stage='parada fora do destino', terminal_precision_miss=True))
@@ -424,6 +470,68 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                                            'Parada confirmada no destino do MID360')
                                 return dict(result, message=message)
                         continue
+                    access_command = None
+                    if docking and matches >= 3:
+                        approach.select_start(pose)
+                        result['obstacle_avoidance'] = not direct
+                    if access is not None and approach.index == 0:
+                        access.observe(ts,scan_points,raw,registration.correction)
+                        if matches >= 3:
+                            try:
+                                access_command = access.step(pose)
+                                if not -.1 <= time.time()-ts < .55:
+                                    raise ValueError('Varredura expirada durante o planejamento até P2.')
+                            except ValueError as exc:
+                                v = w = 0.
+                                if ctl is not None and ctl.phase == 'controle':
+                                    send_velocity(0.,0.)
+                                if access.blocked_since is None:
+                                    access.blocked_since = now
+                                if last_good-last_report >= .7:
+                                    update(stage='acesso a P2 bloqueado', message=str(exc), via_p2=[],
+                                           speed_command_m_s=0., yaw_rate_command_rad_s=0.)
+                                    last_report = last_good
+                                if now-access.blocked_since > 4.:
+                                    raise ValueError(f'Acesso a P2 interrompido: {exc}') from exc
+                                continue
+                            access.blocked_since = None
+                            alignment_target = access.rejoin if access.rejoin is not None else access.p2
+                            if not np.allclose(approach.alignment_target, alignment_target):
+                                approach.aligning_p2 = False
+                                approach.p2_pivot.reset()
+                                best_angle = best_distance = math.inf
+                                last_progress = last_good
+                            approach.alignment_target = alignment_target
+                            result.update(via_p2=access.path, p2_staging=access.staging,
+                                          p2_rejoin=access.rejoin.tolist() if access.rejoin is not None else None,
+                                          message='P2 sem acesso. Aproximação até o ponto livre de espera.'
+                                          if access.staging else 'Acesso a P2 validado pelo MID360')
+                    if matches >= 3 and direct:
+                        path = direct_path(approach, measured, meta['wall'], radius)
+                        vertices = [measured,*path]
+                        if approach.index:
+                            vertices.insert(1, approach.axis_target(measured))
+                        else:
+                            access_command = command(pose, path[0])
+                        result.update(via_p2=path[:1] if not approach.index else [],
+                                      p2_staging=False, p2_rejoin=None,
+                                      message='Entrada direta sem desvio de obstáculos')
+                    elif matches >= 3 and (access is None or approach.index != 0 or not access.staging):
+                        start = access.path[-1] if docking and approach.index==0 and access.path else measured
+                        vertices = [start]
+                        if docking and approach.index in (1,2):
+                            vertices.append(approach.axis_target(measured))
+                        if docking and approach.index < 2:
+                            vertices.append(approach.points[1])
+                        vertices.append(meta['goal'])
+                    else:
+                        vertices = []
+                    if vertices:
+                        for a,b in zip(vertices,vertices[1:]):
+                            if not floor_covers(a,b,survey_radius):
+                                raise ValueError('Trajeto até o destino atravessa piso desconhecido no mapa.')
+                            if access is not None and obstacle_on_axis(access.saved_xy,a,b,radius) is not None:
+                                raise ValueError('Eixo bloqueado por retorno no raio de proteção.')
                     if passive and matches >= 3:
                         return result
                     if exiting and not started_exit:
@@ -461,7 +569,18 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                         v = w = 0.
                         continue
                     previous_stage = approach.stage
-                    if docking:
+                    p2_radius = P2_DRIFT_RADIUS_M if docking and approach.aligning_p2 else P2_ENTRY_RADIUS_M
+                    routing = (access_command is not None and (
+                               (access is not None and (access.staging or len(access.path) > 1)) or
+                               math.dist(pose[:2],approach.alignment_target) > p2_radius))
+                    if routing:
+                        approach.aligning_p2 = False
+                        approach.p2_pivot.reset()
+                        v,w,distance = access_command
+                        done = False
+                        target = np.asarray(approach.points[0] if direct else access.path[0])-pose[:2]
+                        approach.steering_error = math.remainder(math.atan2(target[1],target[0])-pose[3],math.tau)
+                    elif docking:
                         v, w, distance, done = approach.step(pose, ts, motion_yaw=raw[3])
                         if brake_now or done:
                             # Cut both outputs before telemetry or any more navigation work.
@@ -483,7 +602,29 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                         ctl.check()
                         if home is not None:
                             result['home_status'] = home.step(pose, ts)
-                    result.update(stage=approach.stage, leg_index=approach.index, leg_distance=distance,
+                    if direct:
+                        # step() can confirm P1 on this very scan.
+                        protect = direct_proximity_enabled(approach, measured)
+                        result['proximity_stop_enabled'] = protect
+                        if not protect:
+                            result['message'] = 'P1 confirmado. Parada por proximidade desligada até o destino.'
+                        elif v > 0 and immediate_contact(scan_points,raw,radius):
+                            send_velocity(0.,0.)
+                            raise ValueError('Parada de proximidade. Retorno imediato do MID360 à frente.')
+                    if docking and approach.index != 0:
+                        result['via_p2'] = []
+                    stage = approach.stage
+                    if routing and access is not None and access.staging:
+                        stage = 'aguardando P2 livre' if access.waiting else 'aproximação até a espera de P2'
+                    elif access is not None and approach.index == 0 and access.rejoin is not None:
+                        stage = 'contorno até a retomada do eixo' if routing else 'alinhar na retomada do eixo'
+                    elif routing and access is not None and len(access.path) > 1:
+                        stage = 'desvio até P2'
+                    if docking:
+                        result['axis_target'] = approach.axis_target(pose).tolist() if approach.index else None
+                        if approach.p1_error is not None:
+                            result.update(p1_confirmed=True,p1_error_cm=100*approach.p1_error)
+                    result.update(stage=stage, leg_index=approach.index, leg_distance=distance,
                                   speed_command_m_s=v, yaw_rate_command_rad_s=w)
                     if previous_stage != approach.stage:
                         best_angle = best_distance = best_lateral = math.inf
@@ -500,6 +641,9 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                         lateral = abs(result['cross_track_m'])
                         if lateral < best_lateral - .005:
                             best_lateral, last_progress = lateral, last_good
+                    if routing and access is not None and access.waiting:
+                        last_progress = last_good
+                        best_angle = best_distance = math.inf
                     if not done and last_good - last_progress > 30:
                         update(**result)
                         raise ValueError('Sem aproximação mensurável ao destino por 30 s')

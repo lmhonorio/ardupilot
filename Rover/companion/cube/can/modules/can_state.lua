@@ -70,6 +70,7 @@ local K = {
   HOLD_CMD_RPM = 2,
   -- Largest extra current per wheel from ESC_TFF, ampere
   TFF_MAX_A = 3,
+  OPT_PARTIAL_MANUAL = 8,
   STAT_CAN = 1,
   STAT_SAT = 2,
   STAT_TUNE_RUN = 4,
@@ -475,20 +476,23 @@ local function reset_command()
   C.cmd_seq_ms = nil
 end
 
+local function reset_wheel_control(fb)
+  fb.current_a = 0
+  fb.integrator = 0
+  fb.boost = 0
+  fb.last_error = 0
+  fb.ref_rpm = 0
+  fb.ref_f = 0
+  fb.target_rpm = 0
+  fb.saturated = false
+  fb.tc_full = false
+end
+
 local function reset_control()
   reset_side(1)
   reset_side(2)
   for i = 1, K.MAX_FB do
-    local fb = esc[i]
-    fb.current_a = 0
-    fb.integrator = 0
-    fb.boost = 0
-    fb.last_error = 0
-    fb.ref_rpm = 0
-    fb.ref_f = 0
-    fb.target_rpm = 0
-    fb.saturated = false
-    fb.tc_full = false
+    reset_wheel_control(esc[i])
   end
 end
 
@@ -540,6 +544,7 @@ C.selector = selector
 C.healthy = healthy
 C.all_healthy = all_healthy
 C.kill_pwm = kill_pwm
+C.reset_wheel_control = reset_wheel_control
 C.reset_command = reset_command
 C.reset_control = reset_control
 C.tune_message = tune_message

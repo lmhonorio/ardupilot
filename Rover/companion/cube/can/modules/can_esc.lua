@@ -22,7 +22,8 @@
 -- ESC_P1..4 _I1..4 _FF1..4  per-wheel PI and rpm feed-forward. 0 = use ESC_P / ESC_I / ESC_FF.
 -- ESC_REV      bitmask, bit 0 = ESC1 ... reverses that motor
 -- ESC_OPT      bit 0 log DJIC, bit 1 hold zero rpm while disarmed,
---              bit 2 desaturation (keep the left/right ratio when a side saturates)
+--              bit 2 desaturation (keep the left/right ratio when a side saturates),
+--              bit 3 allow responding motor slots independently in normal radio MANUAL
 -- ESC_BRK      0 = current window is always ±ESC_CUR (opposing current allowed).
 --              1 = while holding or speeding up above 5 wheel rpm, opposing
 --              current is capped at ESC_BRKCUR % of ESC_CUR. Slowing, stopping
@@ -224,6 +225,10 @@ local function accept_frame(frame, idx, now)
   end
   fb.current_raw = be_i16(frame:data(4), frame:data(5))
   fb.temperature = frame:data(6) & 0xFF
+  if not healthy(idx, now) then
+    C.reset_wheel_control(fb)
+    fb.manual_ready = false
+  end
   fb.last_ms = now
   if not fb.detected then
     fb.detected = true
@@ -277,7 +282,7 @@ function M.check_health()
   end
   local lost = 0
   for i = 0, K.MAX_FB - 1 do
-    if esc[i + 1].detected and not healthy(i) then
+    if (is_throttle(i) or esc[i + 1].detected) and not healthy(i) then
       lost = lost | (1 << i)
     end
   end
@@ -286,9 +291,9 @@ function M.check_health()
     C.last_lost_warn = now
     for i = 0, K.MAX_FB - 1 do
       if (lost & (1 << i)) ~= 0 then
-        local fb = esc[i + 1]
-        gcs:send_text(MAV_SEVERITY.CRITICAL, string.format("ESC: ESC %d lost %.0fms (%.1fA %dC), motors stopped",
-          i + 1, now - (fb.last_ms or now), math.abs(fb.current_raw) / K.RAW_PER_AMP, fb.temperature))
+        local action = M.partial_manual and "wheel disabled" or "motors stopped"
+        local severity = M.partial_manual and MAV_SEVERITY.WARNING or MAV_SEVERITY.CRITICAL
+        gcs:send_text(severity, string.format("ESC %d: no feedback; %s", i + 1, action))
       end
     end
   end
@@ -322,6 +327,16 @@ function M.prearm()
   end
   if not mask_valid() then
     arming:set_aux_auth_failed(C.auth_id, "ESC_LMASK needs ESCs on both sides")
+    return
+  end
+  if M.partial_manual then
+    for i = 0, K.MAX_FB - 1 do
+      if is_throttle(i) and healthy(i, now) then
+        arming:set_aux_auth_passed(C.auth_id)
+        return
+      end
+    end
+    arming:set_aux_auth_failed(C.auth_id, "no motor with fresh CAN feedback")
     return
   end
   local saw = false
@@ -527,6 +542,7 @@ function D.pwm_blocked()
 end
 
 function D.command(norm_l, norm_r)
+  C.cmd_mode = vehicle:get_mode()
   C.cmd_l = norm_l
   C.cmd_r = norm_r
   C.cmd_seq = (C.cmd_seq + 1) % 1000000

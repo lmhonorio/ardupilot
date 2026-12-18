@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 
 import numpy as np
 import yaml
+import cobertura
 from controle_web import Navigation
 from navegacao import observed_floor
 from visibilidade import FREE_SCANS, FREE_WINDOW_S, VOXEL_M, voxel_observations
@@ -43,6 +44,8 @@ class Map:
                  *, max_depth_below_lidar=None, min_range_xy=0., keep_tag_scans=False, stable_seconds=0.,
                  free_scans=0):
         self.cells = {}
+        self.floor_cells = set()
+        self.reference_floor = set()
         self.reference_cells = {}
         self.reference = {}
         self.stable_seconds = stable_seconds
@@ -86,6 +89,8 @@ class Map:
                 raise ValueError('A coleta já mudou. Atualize o mapa antes de iniciar outro.')
             self.collection = uuid.uuid4().hex
             self.cells.clear()
+            self.floor_cells.clear()
+            self.reference_floor.clear()
             self.reference_cells.clear()
             self.reference = {}
             self.pending.clear()
@@ -185,6 +190,11 @@ class Map:
             points, ranges = points[order], ranges[order]
         # Structure capture estimates the floor from the original synchronized scan.
         capture_points, capture_ranges = points, ranges
+        floor = set()
+        if pose is not None and odom is not None:
+            paired_stamp = odom.header.stamp.sec + odom.header.stamp.nanosec*1e-9
+            if abs(paired_stamp-stamp) <= .05:
+                floor = cobertura.floor_hits(points,pose,max(self.exclusion,self.search_radius,self.min_range_xy))
         if self.min_range_xy:
             keep = ranges >= self.min_range_xy
             points, ranges = points[keep], ranges[keep]
@@ -204,6 +214,8 @@ class Map:
                 return
             if stamp-self.cloud_stamp > 2.:
                 self.free_observations.clear()
+            if len(self.floor_cells)+len(floor) <= cobertura.MAX_CELLS:
+                self.floor_cells.update(floor)
             self.cloud_stamp = stamp
             if pose is not None:
                 self.latest_scan = (stamp, capture_points, pose)
@@ -300,6 +312,8 @@ class Map:
             cells = {key: p for key, p in cells.items() if key not in self.cells}
             if len(self.cells)+len(cells) > POINT_LIMIT:
                 raise ValueError('A soma do mapa escolhido e da coleta excede o limite de pontos.')
+            reference = dict(reference)
+            self.reference_floor = cobertura.from_runs(reference.pop("floor_runs", []))
             self.reference_cells, self.reference = cells, reference
             self.free_observations.clear()
             self.stations = dict(reference.get('stations', {}))
@@ -434,6 +448,7 @@ def resume_live_map(live, folder, name, *, filtered=False):
     if len(cells) != len(points):
         raise ValueError('Voxels duplicados na cópia da coleta')
     live.collection = meta['collection']
+    live.floor_cells = cobertura.from_runs(meta.get("floor_runs", []))
     live.cells = cells
     live.trail = track['trail']
     live.exclusion = meta['exclusion']
@@ -508,6 +523,7 @@ def main():
                    free_scans=FREE_SCANS)
 
     save_lock = threading.Lock()
+    preview_lock = threading.Lock()
     original, experiment = new_map(), new_map()
     live = original
     resume = os.environ.pop('ROVER_MAPA_RETOMAR', '')
@@ -618,6 +634,13 @@ def main():
                         if has_live_data():
                             saved_views.suggest_camera_pose(name, revision, optical['collection'], optical['pose'])
                 self.send(json.dumps(result,allow_nan=False).encode(), 'application/json')
+            elif path == '/floor':
+                with live.lock:
+                    if self.headers.get('X-Rover-Collection') != live.collection:
+                        self.send(b'Coleta mudou', 'text/plain', 409)
+                        return
+                    rows = cobertura.runs(live.floor_cells | live.reference_floor)
+                self.send(json.dumps(rows).encode(), 'application/json')
             elif path == '/live':
                 with nav.lock, live.lock:
                     expected = self.headers.get('X-Rover-Collection', live.collection)
@@ -636,6 +659,40 @@ def main():
 
         def do_POST(self):
             nonlocal live, restarting, progress, error, operation, expected_collection, tag_busy
+            if self.path == '/teste/previa-docking' and self.headers.get('X-Rover-Map') == 'previa':
+                if not preview_lock.acquire(blocking=False):
+                    self.send('Já existe uma prévia em cálculo.'.encode(), 'text/plain; charset=utf-8', 409)
+                    return
+                try:
+                    collection = self.headers.get('X-Rover-Collection')
+                    revision = self.headers.get('X-Rover-Revision')
+                    def check_view():
+                        selected = selection.view()
+                        if (args.offline or not has_live_data() or live.collection != collection or
+                                str(selected['revision']) != revision or live is experiment):
+                            raise ValueError('Use a coleta FAST-LIO atual e atualize a visualização.')
+                        if nav.goal or nav.auto_busy or (nav.onboard and
+                                nav.onboard.view().get('state') in ('enviando', 'recebida', 'executando')):
+                            raise ValueError('Já existe uma manobra em andamento.')
+                    with nav.lock:
+                        check_view()
+                    cmd = 'docker exec -i rover-missao-dock /opt/rover/Rover/companion/entrypoint.sh timeout 58 python -'
+                    proc = subprocess.run(ssh_command(cmd), input=(HERE/'previa_docking.py').read_bytes(),
+                                          capture_output=True, timeout=65)
+                    if proc.returncode:
+                        lines = proc.stderr.decode(errors='replace').strip().splitlines()
+                        raise ValueError(lines[-1] if lines else 'Tempo esgotado ao consultar o planejador.')
+                    result = json.loads(proc.stdout)
+                    with nav.lock, live.lock:
+                        check_view()
+                        if math.dist(live.pose[:2],result['raw'][:2]) > .35:
+                            raise ValueError('Pose ao vivo mudou ou o referencial divergiu. Recalcule a prévia.')
+                    self.send(json.dumps(result, allow_nan=False).encode(), 'application/json')
+                except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                    self.send(str(exc).encode(), 'text/plain; charset=utf-8', 409)
+                finally:
+                    preview_lock.release()
+                return
             if self.path == '/filtro-movimento' and self.headers.get('X-Rover-Map') == 'filtro-movimento':
                 try:
                     value = self.headers.get('X-Rover-Filter')
@@ -829,6 +886,12 @@ def main():
                             raise ValueError('Aguarde o término da operação do mapa.')
                         if collection != live.collection:
                             raise ValueError('Escolha um destino no mapa atual.')
+                        if not tag_request:
+                            from acesso_p2 import protection_radius
+                            with live.lock:
+                                if not live.pose or not cobertura.covered_segment(live.floor_cells | live.reference_floor,
+                                        live.pose,goal,protection_radius(live.exclusion)):
+                                    raise ValueError('Trajeto direto atravessa piso desconhecido no mapa.')
                         if self.path == '/goal-auto':
                             target = nav.prepare_auto(goal)
                         else:
@@ -924,7 +987,7 @@ def main():
                         wall = overlay.get('wall')
                     stations = live.stations_with_destination(key, tag, charging, wall)
                     track = dict(map_id=key, motion_filter=live is experiment, radius=args.raio, exclusion=live.exclusion, mounting=args.montagem,
-                                 docking=dict(stations=stations, tag_id=tag, goal=charging['xy'], charging_point=charging, wall=wall,
+                                 docking=dict(floor_runs=cobertura.runs(live.floor_cells | live.reference_floor), stations=stations, tag_id=tag, goal=charging['xy'], charging_point=charging, wall=wall,
                                               approach_points=docking_points(charging['xy'], wall)),
                                  pose=live.pose, pose_stamp=live.pose_stamp, collection=live.collection,
                                  yaw=live.yaw_offset, origin=live.lidar_origin.tolist(), trail=list(live.trail))
@@ -1135,7 +1198,8 @@ def main():
                                 name = save_map(archive, points) if len(points) else 'percurso-'+layer.collection
                                 track = dict(collection=layer.collection, trail=layer.trail, pose=layer.pose,
                                              tag_overlay=layer.tag_overlay, mounting=args.montagem, motion_filter=layer is experiment,
-                                             radius=layer.search_radius, exclusion=layer.exclusion)
+                                             radius=layer.search_radius, exclusion=layer.exclusion,
+                                             floor_runs=cobertura.runs(layer.floor_cells | layer.reference_floor))
                                 (archive/(name+'.json')).write_text(json.dumps(track))
                                 archived_collections.add(layer.collection)
                 receive(action, collection, instance)

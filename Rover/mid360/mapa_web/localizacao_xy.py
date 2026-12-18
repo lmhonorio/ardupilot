@@ -19,6 +19,10 @@ DOCK_PLANE_MARGIN_M = .006
 DOCK_CRUISE_M_S = .12
 DOCK_TURN_LIMIT = .45
 P2_YAW_TOLERANCE = math.radians(10.)
+P1_CROSS_TRACK_M = .05
+AXIS_LOOKAHEAD_M = .25
+AXIS_YAW_ONLY_M = .20
+AXIS_BLEND_START_M = .65
 P2_ENTRY_RADIUS_M = .18
 P2_DRIFT_RADIUS_M = .20
 P2_TURN_LIMIT = .225
@@ -290,7 +294,7 @@ class Aproximacao:
         self.last_stamp = None
         self.progress = deque()
 
-    def step(self, pose, stamp, *, speed_scale=1., motion_yaw=None):
+    def step(self, pose, stamp, *, speed_scale=1., motion_yaw=None, steering_target=None):
         xy = np.asarray(pose[:2], dtype=float)
         delta = self.goal - xy
         distance = float(np.linalg.norm(delta))
@@ -313,9 +317,27 @@ class Aproximacao:
             closing_speed = max(0., (self.progress[0][1]-remaining) / elapsed)
             yaw_rate = math.remainder(observed_yaw-self.progress[0][2], 2*math.pi) / elapsed
         if self.docking:
-            self.steering_error = math.remainder(math.atan2(delta[1], delta[0])-pose[3], math.tau)
+            on_axis = steering_target is not None
+            if on_axis:
+                # A shrinking bearing to the goal amplifies millimetres of
+                # lateral noise into large turns. Approach the wall parallel
+                # to the station, fading out cross-track corrections smoothly.
+                side = self.axis[0]*delta[1]-self.axis[1]*delta[0]
+                lead = max(AXIS_LOOKAHEAD_M, float((np.asarray(steering_target)-xy) @ self.axis))
+                t = np.clip((remaining-AXIS_YAW_ONLY_M)/(AXIS_BLEND_START_M-AXIS_YAW_ONLY_M), 0., 1.)
+                intercept = t*t*(3.-2.*t)*math.atan2(side,lead)
+                heading = math.atan2(self.axis[1],self.axis[0])+intercept
+                # Keep the longer speed window for braking but measure yaw
+                # over a shorter window to avoid countersteering a past turn.
+                for when, _, angle in reversed(self.progress):
+                    if stamp-when >= .20:
+                        yaw_rate = math.remainder(observed_yaw-angle, math.tau)/(stamp-when)
+                        break
+            else:
+                heading = math.atan2(delta[1],delta[0])
+            self.steering_error = math.remainder(heading-pose[3], math.tau)
             self.last_stamp = stamp
-            return self.dock_segment(distance, remaining, closing_speed, yaw_rate, elapsed, dt, speed_scale)
+            return self.dock_segment(distance, remaining, closing_speed, yaw_rate, elapsed, dt, speed_scale, on_axis)
         if self.wall is not None:
             axis_error = math.remainder(math.atan2(self.axis[1], self.axis[0])-pose[3], 2*math.pi)
             side = self.axis[0]*delta[1]-self.axis[1]*delta[0]
@@ -385,7 +407,7 @@ class Aproximacao:
         self.last_stamp = stamp
         return v, speed_scale * w, distance, done
 
-    def dock_segment(self, distance, remaining, closing_speed, yaw_rate, elapsed, dt, speed_scale):
+    def dock_segment(self, distance, remaining, closing_speed, yaw_rate, elapsed, dt, speed_scale, on_axis=False):
         self.stopped |= (dock_stop_requested(distance, remaining) or
                          (distance <= DOCK_ARRIVAL_M and elapsed >= .4 and closing_speed < .008
                           and abs(self.steering_error) <= math.radians(3.)))
@@ -396,11 +418,13 @@ class Aproximacao:
         magnitude = abs(error)
         # Keep the target bearing authoritative even during a breakaway turn.
         # Integrate a persistent signed error only until the measured turn catches up.
-        bearing_rate = min(1.8, closing_speed/max(.018, distance)) * math.sin(error)
-        kp, kd = (1.15, .55) if distance < .20 else (1.9, .75)
+        bearing_rate = 0. if on_axis else min(1.8, closing_speed/max(.018, distance)) * math.sin(error)
+        kp, kd = (1.65, .43) if on_axis else ((1.15, .55) if distance < .20 else (1.9, .75))
         correction = kp*error + .8*bearing_rate - kd*yaw_rate
         if error*self.turn_trim < 0. or magnitude < math.radians(1.):
             self.turn_trim = 0.
+        elif on_axis and remaining <= AXIS_BLEND_START_M:
+            self.turn_trim *= max(0., 1.-5.*dt)
         elif abs(yaw_rate) < math.radians(2.) and abs(correction+self.turn_trim) < DOCK_TURN_LIMIT:
             self.turn_trim = max(-.29, min(.29, self.turn_trim + 1.5*error*dt))
         elif error*yaw_rate > 0.:
@@ -417,6 +441,11 @@ class Aproximacao:
         alignment = min(1., max(0., (math.radians(20.)-magnitude)/math.radians(18.)))**1.5
         cruise = .075 + (DOCK_CRUISE_M_S-.075)*min(1., max(0., (remaining-.4)/.6))
         cruise = min(cruise, .036 + .25*max(0., remaining-.08))
+        if on_axis and remaining < AXIS_BLEND_START_M:
+            # Give yaw correction time without dropping below rolling traction.
+            alignment = min(alignment, max(.45, 1.-max(0., math.degrees(magnitude)-1.)*.095))
+            if magnitude < math.radians(10.):
+                alignment = max(alignment, .034/cruise)
         room = max(0., remaining-DOCK_PLANE_MARGIN_M)
         # v*.85 + v²/(2*.20) <= room, including latency and coast.
         safe_speed = 2.*room / (.85 + math.sqrt(.85**2 + 10.*room))
@@ -442,9 +471,13 @@ class Aproximacao:
 
 
 class Percurso:
-    def __init__(self, goal, wall=None, *, p2_calibration=None):
+    def __init__(self, goal, wall=None, *, p2_calibration=None, require_p1=False):
         self.points = docking_points(goal, wall)
+        self.alignment_target = self.points[0]
         self.index = 0
+        self.require_p1 = require_p1
+        self.p1_error = None
+        self.previous_p1 = None
         self.choose_start = wall is not None
         self.aligning_p2 = False
         self.p2_heading_error_deg = self.steering_error = None
@@ -457,17 +490,57 @@ class Percurso:
             self.arrival.axis = last_leg / np.linalg.norm(last_leg)
             self.heading = math.atan2(last_leg[1], last_leg[0])
 
+    def select_start(self, pose):
+        if not self.choose_start:
+            return
+        p2 = np.asarray(self.points[0])
+        delta = np.asarray(pose[:2])-p2
+        along = float(delta @ self.arrival.axis)
+        side = abs(float(delta @ [-self.arrival.axis[1], self.arrival.axis[0]]))
+        rear = float((self.arrival.wall[:2]-p2) @ self.arrival.axis)
+        # Only join the final segment from its front corridor. A vehicle on the
+        # far side of the rear wall must reach P2 before the plane guard applies.
+        if 0 <= along < rear and side <= .30 and np.linalg.norm(delta)>P2_ENTRY_RADIUS_M:
+            if self.require_p1 and along > math.dist(p2,self.points[1])+1e-6:
+                raise ValueError('Rover já passou por P1 nesta posição inicial. Saia da estação antes de uma nova entrada.')
+            self.index = 1 if self.require_p1 else len(self.points)-1
+        self.choose_start = False
+
+    def axis_target(self, pose):
+        axis = self.arrival.axis
+        # P1 is a mandatory crossing, not a steering endpoint.
+        target = self.arrival.goal
+        delta = target - pose[:2]
+        remaining = float(delta @ axis)
+        side = abs(axis[0]*delta[1]-axis[1]*delta[0])
+        # Capture the line close to the rover, then follow it with a longer lookahead.
+        lookahead = max(.12, AXIS_LOOKAHEAD_M - .5*side)
+        lead = min(lookahead, remaining)
+        return target - (remaining-lead)*axis
+
+    def observe_p1(self, pose, stamp):
+        axis = self.arrival.axis
+        delta = np.asarray(pose[:2])-self.points[1]
+        along = float(delta @ axis)
+        side = float(axis[0]*delta[1]-axis[1]*delta[0])
+        previous = self.previous_p1
+        self.previous_p1 = stamp, along, side
+        if along < -1e-6:
+            return
+        if previous and 0 < stamp-previous[0] <= .55 and previous[1] <= 1e-6 and along > previous[1]:
+            t = np.clip(-previous[1]/(along-previous[1]),0.,1.)
+            error = abs(previous[2]+t*(side-previous[2]))
+            if error <= P1_CROSS_TRACK_M and math.hypot(along-previous[1],side-previous[2]) <= .35:
+                self.p1_error = float(error)
+                self.index = 2
+                return
+        if along > 1e-6:
+            raise ValueError('P1 ultrapassado sem passagem confirmada pelo FAST-LIO dentro de 5 cm.')
+
     def step(self, pose, stamp, *, motion_yaw=None):
-        if self.choose_start:
-            p2, p1 = np.asarray(self.points[:2])
-            inward = p1 - p2
-            along = (np.asarray(pose[:2]) - p2) @ inward / np.linalg.norm(inward)
-            # Join the segment directly when the rover is already downstream of P2.
-            if along >= -1e-9 and math.dist(pose[:2], p2) > P2_ENTRY_RADIUS_M:
-                self.index = len(self.points)-1
-            self.choose_start = False
+        self.select_start(pose)
         if self.heading is not None and self.index == 0:
-            distance = math.dist(pose[:2], self.points[0])
+            distance = math.dist(pose[:2], self.alignment_target)
             if distance <= (P2_DRIFT_RADIUS_M if self.aligning_p2 else P2_ENTRY_RADIUS_M):
                 self.aligning_p2 = True
                 self.steering_error = math.remainder(self.heading-pose[3], 2*math.pi)
@@ -475,7 +548,7 @@ class Percurso:
                 if self.p2_pivot.settled:
                     self.p2_heading_error_deg = math.degrees(self.steering_error)
                     self.aligning_p2 = False
-                    self.index = len(self.points)-1
+                    self.index = 1 if self.require_p1 else len(self.points)-1
                 else:
                     return 0., turn, distance, False
             elif self.aligning_p2:
@@ -484,16 +557,25 @@ class Percurso:
         scale = 1.
         if self.heading is not None and math.dist(pose[:2], self.points[-1]) < DOCK_SLOW_RADIUS_M:
             scale = DOCK_SPEED_SCALE
+        if self.require_p1 and self.index == 1:
+            self.observe_p1(pose,stamp)
+            if self.index == 1:
+                target = self.axis_target(pose)
+                delta = target-pose[:2]
+                self.steering_error = math.remainder(math.atan2(delta[1],delta[0])-pose[3],math.tau)
+                v,w,_ = command(pose,target,stop_radius=.002)
+                return v,w,math.dist(pose[:2],self.points[1]),False
         if self.index == len(self.points)-1:
-            result = self.arrival.step(pose, stamp, motion_yaw=motion_yaw)
+            result = self.arrival.step(pose, stamp, motion_yaw=motion_yaw,
+                                       steering_target=self.axis_target(pose) if self.require_p1 else None)
             self.steering_error = self.arrival.steering_error
             return result
-        delta = np.asarray(self.points[0]) - pose[:2]
+        delta = np.asarray(self.alignment_target) - pose[:2]
         # Intercept the station axis upstream, then reach P2 along its tangent.
         axis = self.arrival.axis
         delta -= max(0., float(delta @ axis)-.55)*axis
         self.steering_error = math.remainder(math.atan2(delta[1], delta[0])-pose[3], 2*math.pi)
-        v, w, distance = command(pose, self.points[self.index], steering_vector=delta)
+        v, w, distance = command(pose, self.alignment_target, steering_vector=delta)
         # Keep rolling through moderate course corrections. Fade to a pivot by 28 degrees.
         traction = min(1., max(0., (math.radians(28)-abs(self.steering_error))/math.radians(7)))
         return max(scale*v, DOCK_PASSAGE_MIN_M_S*traction), scale*w, distance, False
@@ -502,6 +584,10 @@ class Percurso:
     def stage(self):
         if self.aligning_p2:
             return 'alinhar em P2'
+        if self.require_p1 and self.index == 1:
+            return 'seguir eixo até P1'
+        if self.require_p1 and self.index == 2:
+            return 'P1 confirmado → destino'
         if self.heading is not None and self.index == len(self.points)-1:
             return 'segmento P2 → destino'
         return 'destino' if self.index == len(self.points)-1 else f'{DOCK_OFFSETS_M[self.index]:g} m'

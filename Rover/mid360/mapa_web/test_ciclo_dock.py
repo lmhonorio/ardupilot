@@ -43,7 +43,8 @@ class TestCycle(unittest.TestCase):
                     nonlocal clock
                     mode = next(steps)
                     clock += 1
-                    heartbeat = node.create_subscription.call_args.args[2]
+                    heartbeat = next(c.args[2] for c in node.create_subscription.call_args_list
+                                     if c.args[1] == '/mavros/state')
                     heartbeat(Msg(mode=mode, armed=True, connected=mode != 'OFFLINE',
                                   header=Msg(stamp=Msg(sec=clock,nanosec=0))))
                 delivered = []

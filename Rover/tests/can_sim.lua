@@ -295,7 +295,7 @@ local function plant_step(dt)
     h, lo = i16(W[i].cur * (16384 / 20))
     f._d[5], f._d[6] = h, lo
     f._d[7] = W[i].temp
-    if i ~= V.missing_feedback and #can_rx < CAN_BUF then
+    if ((V.missing_mask or 0) & (1 << (i-1))) == 0 and i ~= V.missing_feedback and #can_rx < CAN_BUF then
       can_rx[#can_rx + 1] = f
     end
   end
@@ -331,6 +331,9 @@ api.arming = {
 }
 api.vehicle = {
   get_mode = function() return V.mode end,
+  nav_script_time = function()
+    if V.station then return 1, V.station, -1, 716, 0, 0 end
+  end,
   set_mode = function(_, m)
     trace("MODE %d", m)
     V.mode = m
@@ -357,7 +360,7 @@ api.SRV_Channels = {
     V.servo_until[ch] = T + timeout
   end,
   get_output_scaled = function() return 0 end,
-  get_safety_state = function() return false end,
+  get_safety_state = function() return V.safety == true end,
   get_emergency_stop = function() return V.estop == true end,
 }
 local RcChan = {}
@@ -371,7 +374,7 @@ api.rc = {
   get_pwm = function(_, ch) return V.rc[ch] or 1500 end,
   get_channel = function(_, ch) return setmetatable({ ch = ch }, RcChan) end,
   get_aux_cached = function() return 0 end,
-  has_valid_input = function() return true end,
+  has_valid_input = function() return V.radio_valid ~= false end,
 }
 api.ahrs = {
   get_yaw = function() return V.yaw end,
@@ -643,7 +646,63 @@ local function docking_scenario()
   scenario_end = 9950
 end
 
-if SCENARIO == "docking" then
+local function manual_partial_scenario()
+  SAVED.ESC_OPT = 9
+  SAVED.ESC_MODE = SCENARIO == "manual-current" and 1 or 0
+  V.missing_mask = 4 -- ID 3 absent at boot, as measured on the rover
+  local function check(mask)
+    for i = 1, 4 do
+      local expected = (mask & (1 << (i-1))) ~= 0
+      assert((math.abs(W[i].cmd) > 0) == expected,
+        string.format("t=%d ESC %d cmd=%.4f expected mask=%d", T,i,W[i].cmd,mask))
+    end
+  end
+  at(6000, function() assert(V.auth == nil); check(0); V.armed = true end)
+  at(6300, function() V.rc[3] = 1330 end)
+  at(6650, function() check(11); V.missing_mask = 6 end)
+  at(6810, function() check(9); V.missing_mask = 4 end)
+  at(7050, function() check(9); V.rc[3] = 1500 end) -- reconnect under throttle
+  at(7350, function() V.rc[3] = 1330 end)
+  at(7700, function() check(11); V.estop = true end)
+  at(7790, function() check(0); V.estop = false; V.safety = true end)
+  at(7940, function() check(0); V.safety = false; V.radio_valid = false end)
+  at(8150, function() check(0); V.radio_valid = true end)
+  at(8370, function() check(0); V.rc[3] = 1500 end)
+  at(8600, function() V.rc[3] = 1330 end)
+  at(8880, function() check(11); V.mode, V.thr_out = 15, .3 end)
+  at(9100, function() check(0); V.mode = MODE.AUTO end)
+  at(9320, function() check(0); V.mode = MODE.MANUAL; PV.ESC_OPT = 1 end)
+  at(9540, function() check(0); PV.ESC_OPT = 9; V.missing_mask = 15 end)
+  at(9850, function() check(0); assert(V.auth ~= nil); V.armed = false end)
+  at(9900, function() V.missing_mask = 13 end) -- only ID 2 healthy
+  at(10200, function() assert(V.auth == nil); check(0); V.armed = true end)
+  at(10600, function() check(2); V.armed = false end)
+  at(10800, function() check(0) end)
+  scenario_end = 10850
+end
+
+if SCENARIO == "station" then
+  local function side()
+    local c = assert(tasks[1].env._LOADED.can_state)
+    assert(c.cmd_l == c.cmd_r)
+    return c.cmd_l
+  end
+  at(6000, function()
+    PV.ST_ENABLE = 1
+    V.armed, V.mode, V.thr_out, V.str_out = true, 8, .3, 0
+  end)
+  at(6350, function() assert(side() < 0, "DOCK forward"); V.mode = 18 end)
+  at(6550, function() assert(side() == 0, "CHARGE neutral"); V.mode, V.thr_out = 17, -.3 end)
+  at(6900, function() assert(side() > 0, "UNDOCK reverse"); V.mode, V.station = MODE.AUTO, 44 end)
+  at(7100, function() assert(side() == 0, "AUTO CHARGE seconds"); V.station, V.thr_out = 42, .3 end)
+  at(7450, function() assert(side() < 0, "AUTO DOCK"); V.station = 45 end)
+  at(7650, function() assert(side() == 0, "AUTO CHARGE volts"); V.station, V.thr_out = 43, -.3 end)
+  at(8000, function() assert(side() > 0, "AUTO UNDOCK"); V.estop = true end)
+  at(8100, function() assert(side() == 0, "E-stop") end)
+  scenario_end = 8150
+elseif SCENARIO == "manual-speed" or SCENARIO == "manual-current" then
+  manual_partial_scenario()
+elseif SCENARIO == "docking" then
   docking_scenario()
 elseif SCENARIO == "no-bus" or SCENARIO == "can-disabled" then
   at(6000, function()
@@ -665,7 +724,7 @@ while T <= scenario_end do
     EVENTS[ei][2]()
     ei = ei + 1
   end
-  if V.mode == MODE.AUTO or V.mode == MODE.CIRCLE then
+  if (V.mode == MODE.AUTO and not V.station) or V.mode == MODE.CIRCLE then
     auto_outputs()
   end
   plant_step(PLANT_DT)

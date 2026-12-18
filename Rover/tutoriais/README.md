@@ -28,12 +28,17 @@ Documentação organizada por componente. Atualização: **16/11/2026**.
 
 ## Começar por aqui
 
+- [DOCK, CHARGE e UNDOCK no QGroundControl Rover para Linux](docking/ESTACAO_QGC.md).
+
+Para o primeiro uso do rover físico, consulte a [referência rápida em duas páginas (PDF)](CHEAT_SHEET_ESSENCIAL.pdf) ou a [versão com comandos para copiar](CHEAT_SHEET_ESSENCIAL.md).
+
 | Objetivo | Tutorial |
 | --- | --- |
 | Tudo local: Gazebo, SITL, serviços e RViz | [Início rápido local](simulacao/TUTORIAL_RAPIDO_LOCAL.md) |
 | Gazebo/SITL no PC, gerenciamento na Raspberry | [Início rápido remoto](companion/TUTORIAL_RAPIDO_REMOTO.md) |
 | MID360 físico + FAST-LIO na Pi, nuvem no PC | [Teste independente na Raspberry](mid360/fast_lio_raspberry/README.md) |
 | MID360 físico + FAST-LIO processado no PC | [Teste independente local](mid360/fast_lio_local/README.md) |
+| Integrar IHM externa ao rover físico | [Guia do desenvolvedor (PDF)](mission_manager/GUIA_INTEGRACAO_IHM.pdf) · [Comandos em Markdown](mission_manager/GUIA_INTEGRACAO_IHM.md) |
 | Enviar missão, entrar, recarregar e sair | [Mission Manager](mission_manager/TUTORIAL.md) |
 | Acionar entrada/saída sem o gerenciador | [Docking no ROS 2](docking/TUTORIAL_ENTRADA_SAIDA_ROS2.md) |
 | Instalar e preparar o rover real | [Comissionamento na Pi 5](companion/INSTALACAO_PI5_ROVER_REAL.md) |
@@ -121,6 +126,7 @@ resultados históricos não são uma nova validação da instalação atual.
 
 ### Lua, alocação e navegação
 
+- [Lua da Rover-1 · funções, modos, acionamento CAN e integração com o FAST-LIO](lua/ARQUITETURA_LUA_ROVER.md)
 - [AJUSTE_NAVEGACAO_20261105.md](lua/AJUSTE_NAVEGACAO_20261105.md)
 - [README.pt-BR.md](lua/README.pt-BR.md)
 - [RESULTADO_SEGUIMENTO_LINHA.md](lua/RESULTADO_SEGUIMENTO_LINHA.md)

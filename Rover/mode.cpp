@@ -385,6 +385,10 @@ float Mode::calc_speed_max(float cruise_speed, float cruise_throttle) const
 //  reversed should be true if the vehicle is intentionally backing up which allows the pilot to increase the backing up speed by pulling the throttle stick down
 float Mode::calc_speed_nudge(float target_speed, bool reversed)
 {
+    // A station speed is a limit, never augment it from RC throttle.
+    if (rover.station.active()) {
+        return target_speed;
+    }
     // sanity checks
     if (g.throttle_cruise > 100 || g.throttle_cruise < 5) {
         return target_speed;
@@ -505,7 +509,7 @@ void Mode::calc_steering_to_heading(float desired_heading_cd, float rate_max_deg
 
 void Mode::set_steering(float steering_value)
 {
-    if (allows_stick_mixing() && g2.stick_mixing > 0) {
+    if (!rover.station.active() && allows_stick_mixing() && g2.stick_mixing > 0) {
         steering_value = channel_steer->stick_mixing((int16_t)steering_value);
     }
     g2.motors.set_steering(steering_value);
@@ -556,11 +560,22 @@ Mode *Rover::mode_from_mode_num(const enum Mode::Number num)
     case Mode::Number::INITIALISING:
         ret = &mode_initializing;
         break;
-#if MODE_DOCK_ENABLED == ENABLED
     case Mode::Number::DOCK:
-        ret = (Mode *)g2.mode_dock_ptr;
-        break;
+        if (g2.station_enable == 1) {
+            ret = &station_dock;
+        }
+#if MODE_DOCK_ENABLED == ENABLED
+        else {
+            ret = (Mode *)g2.mode_dock_ptr;
+        }
 #endif
+        break;
+    case Mode::Number::UNDOCK:
+        ret = &station_undock;
+        break;
+    case Mode::Number::CHARGE:
+        ret = &station_charge;
+        break;
     default:
         break;
     }

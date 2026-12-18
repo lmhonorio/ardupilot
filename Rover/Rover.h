@@ -94,6 +94,8 @@ public:
     friend class ModeCircle;
     friend class ModeGuided;
     friend class ModeHold;
+    friend class ModeStation;
+    friend class StationSession;
     friend class ModeLoiter;
     friend class ModeSteering;
     friend class ModeManual;
@@ -243,6 +245,10 @@ private:
 
     ModeInitializing mode_initializing;
     ModeHold mode_hold;
+    StationSession station{};
+    ModeStation station_dock{Mode::Number::DOCK};
+    ModeStation station_undock{Mode::Number::UNDOCK};
+    ModeStation station_charge{Mode::Number::CHARGE};
     ModeManual mode_manual;
     ModeAcro mode_acro;
     ModeGuided mode_guided;

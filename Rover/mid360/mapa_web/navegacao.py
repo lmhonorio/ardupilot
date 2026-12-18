@@ -1,9 +1,9 @@
 """Planejamento em piso plano no referencial camera_init."""
-import heapq
 import math
-import time
 import numpy as np
 from scipy.ndimage import distance_transform_edt
+from scipy.sparse import csr_matrix
+from scipy.sparse.csgraph import dijkstra
 
 CELL = .15
 
@@ -127,29 +127,40 @@ def plan_route(points, pose, goal, radius, floor_z=None, height=None, *, straigh
             if not (allowed[u,v] and allowed[i,v] and allowed[u,j]):
                 raise ValueError('Corredor final bloqueado pelo LiDAR')
         return [list(pose[:2]), list(goal)], False
-    queue = [(0.,0.,a)]
-    parent = {a:None}
-    cost = {a:0.}
-    deadline = time.monotonic()+.45
-    while queue and time.monotonic()<deadline:
-        _,g,p = heapq.heappop(queue)
-        if g != cost[p]: continue
-        if p == b:
-            chain = []
-            while p is not None:
-                chain.append(((np.array(p)+lo+.5)*CELL).tolist())
-                p = parent[p]
-            return departure + chain[::-1], bool(departure)
-        for dx,dy in ((1,0),(-1,0),(0,1),(0,-1),(1,1),(1,-1),(-1,1),(-1,-1)):
-            u,v = p[0]+dx,p[1]+dy
-            if not (0<=u<shape[0] and 0<=v<shape[1] and allowed[u,v]):continue
-            if dx and dy and not (allowed[u,p[1]] and allowed[p[0],v]):continue
-            new = g+math.hypot(dx,dy)
-            if new < cost.get((u,v),math.inf):
-                cost[u,v]=new
-                parent[u,v]=p
-                heapq.heappush(queue,(new+math.hypot(u-b[0],v-b[1]),new,(u,v)))
-    raise ValueError('Sem rota pelo piso observado.')
+    chain = grid_path(allowed, a, b, lo)
+    return departure + chain, bool(departure)
+
+
+def grid_path(allowed, a, b, lo):
+    """Caminho mínimo em oito direções, com as duas laterais livres nas diagonais."""
+    ids = np.arange(allowed.size, dtype=np.int32).reshape(allowed.shape)
+    if a == b:
+        return [((np.array(a)+lo+.5)*CELL).tolist()]
+    starts, ends, costs = [], [], []
+    for dx, dy in ((1,0), (0,1), (1,1), (1,-1)):
+        x = slice(0, allowed.shape[0]-dx)
+        y = slice(max(0,-dy), allowed.shape[1]-max(0,dy))
+        xx = slice(dx, allowed.shape[0])
+        yy = slice(max(0,dy), allowed.shape[1]+min(0,dy))
+        valid = allowed[x,y] & allowed[xx,yy]
+        if dx and dy:
+            valid &= allowed[x,yy] & allowed[xx,y]
+        left, right = ids[x,y][valid], ids[xx,yy][valid]
+        starts.append(left)
+        ends.append(right)
+        costs.append(np.full(len(left), math.hypot(dx,dy)))
+    # Run the search in SciPy so a long bypass fits within the LiDAR update budget.
+    graph = csr_matrix((np.concatenate(costs), (np.concatenate(starts),np.concatenate(ends))),
+                       shape=(allowed.size, allowed.size))
+    distance, parent = dijkstra(graph, directed=False, indices=ids[a], return_predecessors=True)
+    node = ids[b]
+    if not np.isfinite(distance[node]):
+        raise ValueError('Sem rota pelo piso observado.')
+    chain = [node]
+    while node != ids[a]:
+        node = parent[node]
+        chain.append(node)
+    return ((np.column_stack(np.unravel_index(chain[::-1], allowed.shape))+lo+.5)*CELL).tolist()
 
 
 def steer(pose, path, goal, *, forward_departure=False):

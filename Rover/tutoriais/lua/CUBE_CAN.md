@@ -29,14 +29,22 @@ A leitura do cartão por MAVFTP encontrou `APM/scripts/rover-controlallocation.l
 1. Identifique o conector ligado aos quatro C620, a correspondência dos IDs com as rodas e a polaridade já validada pelos alunos (`ESC_LMASK`, `ESC_REV` e `THRO_INV`). A velocidade de rede e o nome do driver nos parâmetros não identificam a fiação. O perfil C620 precisa de um driver Scripting (protocolo 10) na porta dos motores.
 2. Com a Cube desarmada, preserve uma cópia do cartão e dos parâmetros. O conjunto a instalar em `APM/scripts/` é o conteúdo de `companion/cube/can/`, com os módulos da mesma revisão. Mantenha o `system-start.lua` da placa para continuar registrando os parâmetros `BATT_SOC*`. Guarde os alocadores antigos fora do diretório de execução. O lançador detecta arquivos de versões conflitantes.
 3. Verifique a memória disponível do modelo de Cube antes de alterar o orçamento do Lua. No SITL, `SCR_HEAP_SIZE=520000` e `SCR_VM_I_COUNT=100000` carregaram 13 módulos no boot. Os valores e o consumo de RAM da placa física precisam ser conferidos na própria placa.
-4. Com a rede física configurada, confira no QGroundControl a identificação `r2611f-dock-can`, o resumo dos módulos, o seletor `ESC_CAN` e o feedback de cada ESC. Valide a associação esquerda/direita, o sentido e a parada em bancada antes de testar uma missão de docking.
+4. Com a rede física configurada, confira no QGroundControl a identificação `r2612-manual-can`, o resumo dos módulos, o seletor `ESC_CAN` e o feedback de cada ESC. Valide a associação esquerda/direita, o sentido e a parada em bancada antes de testar uma missão de docking.
+
+## Testar em MANUAL com uma roda sem feedback
+
+O bit 3 de `ESC_OPT` permite testar individualmente os motores que respondem ao rádio em MANUAL, com `SCR_USER1=0` e `SCR_USER5=2`. Na configuração da Rover-1, habilitar esse bit muda `ESC_OPT` de `1` para `9`. Para voltar a exigir todos os motores também em MANUAL, volte a `1`. Em veículos com outras opções ativas, preserve os demais bits.
+
+Com as rodas suspensas, confirme primeiro que os quatro campos de corrente do barramento estão em zero com o rover desarmado. Em MANUAL, o Lua aceita os IDs associados a funções de motor que tenham enviado feedback nos últimos 100 ms. Se um ID expirar, seu campo de corrente passa a zero e os demais continuam respondendo. Se ele voltar enquanto o stick estiver acionado, retorne aceleração e direção ao neutro para incluí-lo no próximo comando. A ausência de todas as rodas, a perda de RC, a chave de segurança ou a parada de emergência inibem o acionamento nesse teste. Com rodas ausentes, o veículo pode puxar para um lado no piso.
+
+No inspetor MAVLink observe os valores `ESCn_ICMD` e `ESCn_RPM` de cada roda. A letra `n` representa o ID entre 1 e 4. A corrente solicitada e o giro medido permitem distinguir um ESC que recebe comando de uma roda que efetivamente girou. AUTO, GUIDED, docking e sintonia continuam com a exigência de feedback do conjunto completo.
 
 ## Repetir o teste sem movimentar o rover
 
 No PC, a partir da raiz do repositório, execute com Lua 5.3. O simulador exercita o lançador, o mixer e o driver com quatro rodas simuladas. As verificações cobrem o comando efetivo de cada lado, os quadros CAN, a emergência, a perda de feedback e as mudanças de modo.
 
 ```bash
-for caso in docking no-bus can-disabled; do
+for caso in manual-speed manual-current docking no-bus can-disabled; do
   lua5.3 Rover/tests/can_sim.lua Rover/companion/cube/can "/tmp/rover-$caso.trace" "$caso" rover.lua || break
 done
 ```

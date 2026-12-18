@@ -12,6 +12,7 @@ from scipy.ndimage import distance_transform_edt, maximum_filter
 from scipy.signal import fftconvolve
 
 from localizacao_xy import Localizacao, transform
+import cobertura
 import ordem_xy as orders
 
 
@@ -386,7 +387,8 @@ class SavedReference:
         xy = charge.get('xy') or meta.get('goal') or (overlay.get('destination') or [])[:2]
         goal = to_live([*xy,0.])[:2].tolist() if xy else None
         reference = dict(name=name, map_id=meta.get('map_id', self.track.get('map_id')),
-                         wall=wall, goal=goal, stations=self.station_layer())
+                         wall=wall, goal=goal, stations=self.station_layer(),
+                         floor_runs=cobertura.reframe(meta.get("floor_runs", []),origin,inverse))
         if overlay.get('corners') and charge.get('source') != 'manual' and goal:
             display = dict(overlay, wall=wall, destination=[*goal, to_live(overlay['destination'])[2]])
             for field in ('corners','points','wall_corners'):

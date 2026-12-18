@@ -1,16 +1,80 @@
 <!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>mapScan</title>
-<link id="mapIcon" rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23102730'/%3E%3Cg fill='none' stroke='%2360e2be' stroke-width='1.7'%3E%3Ccircle cx='16' cy='16' r='12'/%3E%3Ccircle cx='16' cy='16' r='7'/%3E%3Cpath d='m16 16 8-8'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='2.4' fill='white'/%3E%3C/svg%3E">
+<link id="mapIcon" rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231165d5'/%3E%3Cg fill='none' stroke='%23ffffff' stroke-width='1.7'%3E%3Ccircle cx='16' cy='16' r='12'/%3E%3Ccircle cx='16' cy='16' r='7'/%3E%3Cpath d='m16 16 8-8'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='2.4' fill='white'/%3E%3C/svg%3E">
 <style>
-*{box-sizing:border-box}body{margin:0;background:#0e1820;color:#eff5f7;font:16px system-ui,sans-serif}header,footer,nav{display:flex;align-items:center;gap:1rem;padding:.8rem 1.3rem;flex-wrap:wrap}header{border-bottom:1px solid #3d4c55}h1{font-size:1.35rem;margin:0 auto 0 0}button,select{font:inherit;color:inherit;background:#243641;border:1px solid #5c737d;border-radius:5px;padding:.45rem .8rem}button{cursor:pointer}button:disabled{opacity:.45}#save{background:#0c675d}main{position:relative}canvas{display:block;width:100%;height:65vh;touch-action:none;background:#101c24}#empty{pointer-events:none;position:absolute;top:45%;width:100%;text-align:center}footer{font-size:.88rem;color:#bad0d6}output{color:#a0e7cf}
-#livePreview{position:absolute;right:.6rem;bottom:.6rem;margin:0;background:#152631;border:1px solid #5c737d;pointer-events:none}#livePreview figcaption{font-size:.8rem;padding:.2rem .5rem}#livePreview canvas{width:min(30vw,220px);height:auto}
+:root {
+  color-scheme: light;
+  --ink:#152e4c; --muted:#475f79; --border:#dce5ee; --blue:#1165d5;
+  --unknown:#edf1f5; --floor:#aed9ff; --low:#007c80; --high:#433099;
+  --path:#dd570c; --route:#bf2775; --dock:#007761; --warning:#bc233e;
+}
+[hidden]{display:none!important}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;background:white;color:var(--ink);font:14px/1.4 system-ui,sans-serif}
+header,footer,nav{display:flex;align-items:center;gap:8px 12px;padding:9px 20px;flex-wrap:wrap;border-bottom:1px solid var(--border)}
+header{padding-block:13px}
+h1{display:flex;align-items:center;font-size:22px;letter-spacing:-.8px;margin:0 10px 0 0}
+#status{flex:1 1 280px;overflow-wrap:anywhere;color:var(--muted);font-size:13px}
+button,select{font:inherit;font-weight:500;color:var(--ink);background:white;border:1px solid #cbd9e7;border-radius:10px;padding:7px 12px;min-height:35px;max-width:100%;cursor:pointer}
+button:not(:disabled):hover,select:hover{background:#edf6ff;border-color:#7ba9df}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #549bf8;outline-offset:2px}
+:is(#save,#go,#tag,#auto,#useLive,#previewDock):enabled{background:var(--blue);border-color:var(--blue);color:white}
+:is(#save,#go,#tag,#auto,#useLive,#previewDock):enabled:hover{background:#084fac}
+#stop:enabled{color:var(--warning);background:#fff3f4;border-color:#da8d98}
+button:disabled{color:#75869b;background:#f3f6fa;border-color:#e4ebf2;cursor:not-allowed}
+label{display:inline-flex;align-items:center;gap:7px;font-weight:550;max-width:100%}
+input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:var(--blue)}
+#trail{accent-color:var(--path)}
+#source{min-width:0;color:#155599;background:#f2f8ff;border-color:#bdd7f6}
+nav{font-size:13px;gap:7px 9px}
+nav:first-of-type{background:#f8fafd;color:var(--muted)}
+nav :is(span,output):empty,#dockErrors:empty{display:none}
+#coords,#mapSync,#navstate,#filterInfo{color:var(--muted);font-variant-numeric:tabular-nums}
+#coords{order:1}
+#navstate,#autostate,#tagInfo{order:2}
+#navstate:not(:empty){color:#264a77}
+#notice,#tagInfo,#autostate,#previewInfo,#dockErrors{overflow-wrap:anywhere;color:#12605f;font-weight:550}
+#dockErrors{display:block;padding:7px 20px;background:#eaf8f6;font-size:13px}
+a{color:#0b60c8;text-underline-offset:3px}
+main{position:relative;flex:1 0 380px;background:var(--unknown);overflow:hidden}
+canvas{display:block;touch-action:none}
+main>canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab}
+main>canvas:active{cursor:grabbing}
+#empty{pointer-events:none;position:absolute;top:45%;width:100%;text-align:center;color:var(--muted)}
+#livePreview{position:absolute;right:14px;bottom:14px;margin:0;border:3px solid white;border-radius:14px;overflow:hidden;box-shadow:0 3px 14px #283f5a26;pointer-events:none;background:var(--floor)}
+#livePreview figcaption{font-size:12px;font-weight:600;padding:5px 9px;background:white}
+#livePreview canvas{width:min(30vw,220px);height:auto}
+footer{font-size:12px;color:var(--muted);border-top:1px solid var(--border);border-bottom:0;gap:8px 18px}
+footer span{display:inline-flex;align-items:center;gap:6px}
+footer i{width:14px;height:12px;background:var(--swatch);border:1px solid #153c632b;border-radius:4px}
+footer .stroke{height:4px;width:17px;border:0}
+footer .height{width:44px;background:linear-gradient(90deg,var(--low),var(--high))}
+footer .help{margin-left:auto}
+@media(max-width:760px){
+  header,nav,footer,#dockErrors{padding:9px 12px}
+  #status{flex-basis:100%;order:1}
+  header{gap:6px}h1{font-size:20px;margin-right:auto}
+  button,select{padding:7px 9px;font-size:13px}
+  footer .help{margin-left:0}
+  main{flex-basis:60vh}
+}
 </style><header><h1><img id="brandIcon" width="28" height="28" alt="" style="vertical-align:middle;margin-right:.5rem">mapScan</h1><span id="status" role="status"></span><button id="save" disabled>Salvar mapa por ID</button><button id="reset" disabled>Novo mapa</button><button id="lio" disabled>Zerar FAST-LIO</button></header>
 <nav><label><input id="motionFilter" type="checkbox" disabled> Usar filtro de movimento no mapa e na navegação</label><span id="filterInfo" role="status"></span><button id="capture" disabled>Capturar estrutura do rover</button><span id="mask" role="status"></span><button id="clearMask" hidden>Remover exclusão</button></nav>
-<nav><label>Visualizar <select id="source"><option value="">Ao vivo</option></select></label><span id="mapSync" role="status"></span><button id="load" disabled>Carregar mapa salvo</button><button id="useLive" disabled>Usar como mapa ao vivo</button><button id="top">Vista superior</button><button id="fit">Enquadrar</button><output id="notice" aria-live="polite"></output></nav>
+<nav><label>Visualizar <select id="source"><option value="">Ao vivo</option></select></label><span id="mapSync" role="status"></span><button id="load" disabled>Carregar mapa salvo</button><button id="useLive" disabled>Usar como mapa ao vivo</button><button id="top">Vista superior</button><button id="fit">Enquadrar</button><a id="openPreview" href="/?teste=p2">Prévia de docking (teste)</a><output id="notice" aria-live="polite"></output></nav>
 <nav><label><input id="trail" type="checkbox" checked> Percurso</label><button id="clearTrail" disabled>Apagar percurso</button><span id="coords"></span><button id="pick" disabled>Escolher destino</button><button id="go" disabled>Docking no X,Y (Raspberry)</button><button id="calibrate" disabled>Calibrar parede do dock</button><button id="tag" disabled>Docking mais próximo</button><button id="auto" disabled>Ir via AUTO</button><button id="stop" disabled>Cancelar navegação</button><output id="tagInfo" aria-live="polite"></output><span id="navstate"></span><output id="autostate" aria-live="polite"></output></nav>
-<output id="dockErrors" style="display:block;padding:0 1.3rem" title="J = erro XY em centímetros ao quadrado + 2 × erro de rumo em graus ao quadrado"></output>
-<main><canvas aria-label="Nuvem tridimensional do MID360"></canvas><div id="empty">Aguardando mapa</div><figure id="livePreview" hidden><figcaption>Ao vivo · posição local</figcaption><canvas id="previewCloud" width="220" height="150" aria-label="Coleta ao vivo em vista superior"></canvas></figure></main><footer>Arraste para girar · Shift + arrastar ou botão direito para deslocar · Roda para aproximar · Cores indicam altura</footer>
+<nav id="previewTools" hidden><button id="previewDock" disabled>Recalcular prévia de docking</button><button id="fitPreview" disabled>Enquadrar prévia</button><output id="previewInfo" aria-live="polite"></output></nav>
+<output id="dockErrors" title="J = erro XY em centímetros ao quadrado + 2 × erro de rumo em graus ao quadrado"></output>
+<main><canvas aria-label="Nuvem tridimensional do MID360"></canvas><div id="empty">Aguardando mapa</div><figure id="livePreview" hidden><figcaption>Ao vivo · posição local</figcaption><canvas id="previewCloud" width="220" height="150" aria-label="Coleta ao vivo em vista superior"></canvas></figure></main><footer>
+ <span><i style="--swatch:var(--unknown)"></i>Cinza claro · piso desconhecido, passagem bloqueada</span>
+ <span><i style="--swatch:var(--floor)"></i>Piso observado</span>
+ <span><i class="height"></i>Altura · baixo → alto</span>
+ <span><i class="stroke" style="--swatch:var(--path)"></i>Percurso</span>
+ <span><i class="stroke" style="--swatch:var(--route)"></i>Rota</span>
+ <span><i style="--swatch:var(--dock)"></i>Estação</span>
+ <span class="help">Arraste para girar · Shift + arrastar ou botão direito para deslocar · Roda para aproximar</span>
+</footer>
 <script>
 const el=id=>document.getElementById(id),canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d'),select=el('source');
+let floorPath=new Path2D();
 let pts=new Float32Array(),angle=.3,tilt=.85,zoom=1,dx=0,dy=0,cx=0,cy=0,cz=0,range=10,minZ=0,maxZ=1,version=0,drag=null,seen='';
 let radius=null,pose=null,trail=[],route=[],goal=null,picking=false,selected=null,stale=false,navReady=false;
 let exitRoute=false,approachPoints=null,dockWall=null,tagOverlay=null,tagReady=false,focusedTag=null;
@@ -20,6 +84,61 @@ let changingFilter=false;
 el('brandIcon').src=el('mapIcon').href;
 let savedMap=null,viewCollection=null,displayFrame=null,refreshNumber=0,poseTimer;
 let selectionQueue=Promise.resolve(),selecting=0;
+const previewMode=new URLSearchParams(location.search).get('teste')==='p2';
+el('previewTools').hidden=!previewMode;
+if(previewMode){
+ document.title='mapScan · Prévia de docking';
+ el('openPreview').href='/';el('openPreview').textContent='Voltar ao mapScan normal';
+}
+let preview=null,previewPending=false,previewAuto=true,previewContext=null,nextPreview=0;
+let reportedPassages=false,missionFrame=null;
+function hidePreview(message){
+ preview=null;el('fitPreview').disabled=true;
+ if(previewMode)el('previewInfo').textContent=message;
+}
+async function calculatePreview(){
+ const context=previewContext;
+ if(!context||previewPending)return;
+ nextPreview=performance.now()+20000;previewPending=true;el('previewDock').disabled=true;hidePreview('Calculando a rota na Raspberry…');draw();
+ try{
+   const response=await request('/teste/previa-docking',{method:'POST',signal:AbortSignal.timeout(70000),
+     headers:{'X-Rover-Map':'previa','X-Rover-Collection':context.collection,'X-Rover-Revision':String(context.revision)}});
+   const result=await response.json();
+   if(context.key!==previewContext?.key)return;
+   if(context.name && context.name!==result.map_name)throw Error('A revisão exibida difere do mapa ativo na Raspberry.');
+   const responseLayer=context.name?result.saved:result.live;
+   const layer=responseLayer.blocked?{...responseLayer,via:[],goal:null}:responseLayer;
+   preview={...layer,tag:result.tag,raw:result.raw,key:context.key,until:performance.now()+120000};
+   const length=layer.via.length;
+   el('fitPreview').disabled=false;
+   const summary=layer.blocked?'Sem rota. '+layer.blocked:
+     layer.partial?'Trajeto parcial · '+layer.partial:
+     'Trajeto até a recarga · '+length+' pontos de passagem';
+   const direct=result.obstacle_avoidance===false;
+   el('previewInfo').textContent=(direct?'Entrada direta · sem desvio':'Dijkstra no mapa salvo')+
+     ' · estação '+result.tag+' · '+summary+
+     (direct?' · Mantenha o corredor livre.':' · O MID360 verifica a passagem na execução.');
+   if(Number.isFinite(result.protection_radius))
+     el('previewInfo').textContent+=' · Raio para obstáculos '+Math.round(100*result.protection_radius)+' cm';
+   if(Number.isFinite(result.floor_radius))
+     el('previewInfo').textContent+=' · Raio de piso mapeado '+Math.round(100*result.floor_radius)+' cm';
+   framePreview();
+ }catch(e){if(context.key===previewContext?.key){hidePreview(e.message);previewAuto=true}}
+ finally{previewPending=false;el('previewDock').disabled=!previewContext}
+}
+function framePreview(){
+ if(!preview)return;
+ const marks=[preview.start,...preview.via,...(preview.references||[]),...(preview.goal?[preview.goal]:[])];
+ frameMarks(marks);
+}
+function frameMarks(marks){
+ const xs=marks.map(p=>p[0]),ys=marks.map(p=>p[1]);
+ const left=Math.min(...xs),right=Math.max(...xs),bottom=Math.min(...ys),top=Math.max(...ys);
+ cx=(left+right)/2;cy=(bottom+top)/2;cz=pose?.[2]??0;
+ range=Math.max(2,right-left,top-bottom)*1.15;dx=dy=angle=0;zoom=1;tilt=Math.PI/2;draw();
+}
+el('fitPreview').onclick=framePreview;
+el('previewDock').onclick=calculatePreview;
 let liveCandidate=null,promoting=false;
 let activeReference=null, stations={}, stationMapId=null;
 function candidate(value, reason='Selecione um mapa salvo e aguarde a localização do rover.'){
@@ -53,61 +172,191 @@ function frameTag(){
  dx=dy=0;zoom=1;tilt=Math.PI/2;angle=0;
  draw()
 }
-const palette=Array.from({length:64},(_,i)=>'hsl('+(195-i*2.4)+' 77% 64%)');
+// Keep canvas colours and the legend in sync, including the live inset.
+const theme=getComputedStyle(document.documentElement);
+const tone=name=>theme.getPropertyValue('--'+name).trim();
+const ink={unknown:tone('unknown'),floor:tone('floor'),path:tone('path'),route:tone('route'),
+ dock:tone('dock'),rover:tone('blue'),axis:'#1c4697',alert:tone('warning'),tag:'#e41a31',
+ preview:'#9b4805',exclusion:'#ed790a',stale:'#63768a',halo:'#ffffff'};
+const rgb=name=>tone(name).slice(1).match(/../g).map(v=>parseInt(v,16));
+const low=rgb('low'),high=rgb('high');
+const palette=Array.from({length:64},(_,i)=>'rgb('+low.map((v,k)=>Math.round(v+(high[k]-v)*i/63)).join(',')+')');
+// Draw only the outline of the surveyed cells. Adjacent strips must not
+// contribute separate antialiased edges when the map is rotated.
+function floorOutline(rows){
+ const path=new Path2D(),levels=new Map();
+ function endpoint(x,y){
+   const point={x,y};
+   if(!levels.has(y))levels.set(y,[]);
+   levels.get(y).push(point);
+   return point;
+ }
+ for(const [row,left,right] of rows){
+   for(const x of [left,right+1]){
+     const lower=endpoint(x,row),upper=endpoint(x,row+1);
+     lower.vertical=upper;upper.vertical=lower;
+   }
+ }
+ // Pair crossings at each grid line. Only the non-shared horizontal
+ // intervals remain, including the boundaries of holes in the survey.
+ for(const points of levels.values()){
+   points.sort((a,b)=>a.x-b.x);
+   for(let i=0;i<points.length;i+=2){
+     const a=points[i],b=points[i+1];
+     a.horizontal=b;b.horizontal=a;
+   }
+ }
+ for(const points of levels.values())for(const start of points){
+   if(start.visited)continue;
+   let p=start;
+   path.moveTo(p.x,p.y);
+   do{
+     p.visited=p.vertical.visited=true;
+     p=p.vertical;
+     path.lineTo(p.x,p.y);
+     p=p.horizontal;
+     path.lineTo(p.x,p.y);
+   }while(p!==start);
+   path.closePath();
+ }
+ return path;
+}
 function draw(){
  let w=canvas.clientWidth,h=canvas.clientHeight;if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}ctx.clearRect(0,0,w,h);
  const scale=Math.min(w,h)*.85*zoom/range,a=Math.cos(angle),b=Math.sin(angle),c=Math.cos(tilt),s=Math.sin(tilt);
+ const project=([x,y,z])=>[w/2+dx+scale*(a*(x-cx)-b*(y-cy)),h/2+dy-scale*((b*(x-cx)+a*(y-cy))*s+c*((z??pose?.[2]??cz)-cz))];
+ ctx.fillStyle=ink.unknown;ctx.fillRect(0,0,w,h);
+ const cell=.15*scale;
+ ctx.save();
+ ctx.transform(cell*a,-cell*b*s,-cell*b,-cell*a*s,...project([0,0,cz]));
+ ctx.fillStyle=ink.floor;
+ ctx.fill(floorPath,'evenodd');
+ ctx.restore();
  for(let i=0;i<pts.length;i+=3){let x=pts[i]-cx,y=pts[i+1]-cy,z=pts[i+2]-cz;
  ctx.fillStyle=palette[Math.min(63,Math.max(0,Math.floor((pts[i+2]-minZ)*63/Math.max(.1,maxZ-minZ))))];
  ctx.fillRect(w/2+dx+scale*(a*x-b*y),h/2+dy-scale*((b*x+a*y)*s+c*z),2,2)}
- const project=([x,y,z])=>[w/2+dx+scale*(a*(x-cx)-b*(y-cy)),h/2+dy-scale*((b*(x-cx)+a*(y-cy))*s+c*((z??pose?.[2]??cz)-cz))];
- function line(points,color){ctx.beginPath();points.forEach((p,i)=>{const xy=project(p);if(i)ctx.lineTo(...xy);else ctx.moveTo(...xy)});ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke()}
- if(el('trail').checked)line(trail,'#ffd05a');
- line(route,'#fa82ce');
+ function line(points,color){ctx.beginPath();points.forEach((p,i)=>{const xy=project(p);if(i)ctx.lineTo(...xy);else ctx.moveTo(...xy)});ctx.lineJoin=ctx.lineCap='round';
+   if(color===ink.path||color===ink.route){ctx.strokeStyle=ink.halo;ctx.lineWidth=4;ctx.stroke()}
+   ctx.strokeStyle=color;ctx.lineWidth=2;ctx.stroke()
+ }
+ // Keep the actual markers fixed. Move only their captions when zoomed out.
+ const captions=[];
+ function label(text,x,y,color,side=1,below=false){
+   if(x>=0&&x<=w&&y>=0&&y<=h)captions.push({text,x,y,color,side,below});
+ }
+ function paintCaptions(){
+   ctx.save();ctx.font='600 12px system-ui';ctx.textBaseline='middle';
+   const boxes=[];
+   for(const {text,x,y,color,side,below} of captions){
+     const width=ctx.measureText(text).width+12;
+     let left=x+(side>0?10:-10-width);
+     if(left<3||left+width>w-3)left=x+(side>0?-10-width:10);
+     left=Math.max(3,Math.min(w-width-3,left));
+     const sign=below?1:-1;
+     const cy=[1,-1,2,-2,3,-3,4,-4].map(k=>y+sign*k*23).find(v=>
+       v>=12&&v<=h-12&&!boxes.some(box=>Math.abs(v-box.cy)<23&&left<box.right+3&&left+width>box.left-3));
+     if(cy===undefined)continue;
+     boxes.push({left,right:left+width,cy});
+     const edge=Math.max(left+5,Math.min(x,left+width-5));
+     ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(edge,cy);
+     ctx.strokeStyle=color;ctx.lineWidth=1;ctx.stroke();
+     ctx.beginPath();ctx.roundRect(left,cy-10,width,20,6);
+     ctx.fillStyle=ink.halo;ctx.fill();ctx.strokeStyle=color+'55';ctx.stroke();
+     ctx.fillStyle=color;ctx.fillText(text,left+6,cy);
+   }
+   ctx.restore();
+ }
+ if(el('trail').checked)line(trail,ink.path);
+ line(route,ink.route);
+ if(previewMode&&reportedPassages){
+   route.slice(1).forEach((point,i)=>{
+     const [x,y]=project(point);ctx.fillStyle=ink.route;ctx.beginPath();ctx.arc(x,y,4,0,2*Math.PI);ctx.fill();
+     label(String(i+1),x,y,ink.route);
+   });
+ }
  const approach=dockApproach();
  if(approach?.length===3){
    const z=tagOverlay?.destination?.[2]??pose?.[2]??cz;
    const path=approach.map(p=>[p[0],p[1],z]);
    if(dockWall){
      const base=[dockWall.center[0],dockWall.center[1],z];
-     ctx.setLineDash([7,5]);line([base,path[0]],'#ffd780');ctx.setLineDash([]);
-     const [x,y]=project(base.map((v,i)=>(v+path[1][i])/2));
-     ctx.font='bold 13px system-ui';ctx.fillStyle='#ffd780';ctx.fillText('Eixo da estação',x+8,y-7);
+     ctx.setLineDash([7,5]);line([base,exitRoute?path[0]:path[2]],ink.dock);ctx.setLineDash([]);
    }
-   line(path,'#86baff');
+   const [ax,ay]=project(path[0].map((v,i)=>(v+path[1][i])/2));
+   label('Eixo da estação',ax,ay,ink.dock);
+   ctx.setLineDash([7,4]);line(path,ink.axis);ctx.setLineDash([]);
+   if(!exitRoute){
+     const [x,y]=project(path[2]);
+     ctx.strokeStyle=ink.route;ctx.lineWidth=3;ctx.strokeRect(x-6,y-6,12,12);
+     label('Destino',x,y,ink.route);
+   }
    const labels=exitRoute?['P1','P2','Parada · P2 + 1 m']:['P2 · 3 m','P1 · 1 m'];
    path.slice(0,labels.length).forEach((p,i)=>{
-     const [x,y]=project(p);ctx.fillStyle='#86baff';ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.fill();
-     ctx.font='bold 14px system-ui';ctx.fillText(labels[i],x+8,y-6);
+     const [x,y]=project(p);ctx.fillStyle=ink.axis;ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.fill();
+     label(labels[i],x,y,ink.axis,-1,i===1);
    });
+ }
+ if(preview && pose && !stale && preview.until>performance.now()){
+   ctx.save();
+   const color=ink.preview;
+   ctx.setLineDash(preview.blocked?[2,6]:[6,4]);line([preview.start,...preview.via],color);
+   if(preview.goal&&!preview.blocked)line([preview.via.at(-1)||preview.start,preview.goal],ink.axis);
+   ctx.setLineDash([]);
+   if(preview.blocked){
+     const [x,y]=project(preview.start);ctx.strokeStyle=ink.alert;ctx.lineWidth=3;
+     ctx.beginPath();ctx.arc(x,y,10,0,Math.PI*2);ctx.stroke();
+     label('Rover · rota bloqueada',x,y,ink.alert,1,true);
+     (preview.references||[]).forEach((p,i)=>{
+       const [a,b]=project(p);ctx.strokeStyle=ink.axis;ctx.lineWidth=2;ctx.strokeRect(a-4,b-4,8,8);
+       label(['P2','P1','Recarga'][i],a,b,ink.axis,-1,i===1);
+     });
+   }
+   preview.via.forEach((p,i)=>{
+     const [x,y]=project(p),last=i===preview.via.length-1;
+     ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,last?5:3.5,0,2*Math.PI);ctx.fill();
+     const text=String(i+1)+(last?' · '+preview.last:'');
+     label(text,x,y,ink.preview);
+   });
+   if(preview.goal){
+     const [x,y]=project(preview.goal);ctx.strokeStyle=ink.axis;ctx.strokeRect(x-5,y-5,10,10);
+     label('Recarga',x,y,ink.axis,1,true);
+   }
+   ctx.restore();
  }
  if(pose && radius>0){
    const circle=Array.from({length:73},(_,i)=>{const t=i*Math.PI/36;return [pose[0]+radius*Math.cos(t),pose[1]+radius*Math.sin(t),pose[2]]});
-   line(circle,stale?'#89949a':'#60e2be');
-   if(exclusion>0){const inner=circle.map(([x,y,z])=>[pose[0]+(x-pose[0])*exclusion/radius,pose[1]+(y-pose[1])*exclusion/radius,z]);line(inner,'#ffab62')}
+   line(circle,stale?ink.stale:ink.rover);
+   if(exclusion>0){const inner=circle.map(([x,y,z])=>[pose[0]+(x-pose[0])*exclusion/radius,pose[1]+(y-pose[1])*exclusion/radius,z]);line(inner,ink.exclusion)}
  }
  for(const st of Object.values(stations)){
-   const [x,y]=project([...st.goal, st.wall?.center?.[2]??cz]);ctx.fillStyle='#f2ce66';
-   ctx.beginPath();ctx.arc(x,y,4,0,2*Math.PI);ctx.fill();ctx.fillText('Estação '+st.tag_id,x+7,y-7);
+   const [x,y]=project([...st.goal, st.wall?.center?.[2]??cz]);ctx.fillStyle=ink.dock;
+   ctx.beginPath();ctx.arc(x,y,4,0,2*Math.PI);ctx.fill();label('Estação '+st.tag_id,x,y,ink.dock,1,true);
  }
- if(pose){const [x,y]=project(pose);ctx.beginPath();ctx.arc(x,y,6,0,Math.PI*2);ctx.fillStyle=stale?'#aaa':'#fff';ctx.fill();
-   line([pose,[pose[0]+Math.cos(pose[3])*.45,pose[1]+Math.sin(pose[3])*.45,pose[2]]],ctx.fillStyle)}
- if(selected||goal){const mark=selected||goal;const [x,y]=project([mark[0],mark[1],tagOverlay?.destination?.[2]??pose?.[2]??cz]);ctx.strokeStyle='#fa82ce';ctx.lineWidth=3;ctx.strokeRect(x-5,y-5,10,10)}
+ if(pose){
+   const [x,y]=project(pose),color=stale?ink.stale:ink.rover;
+   const heading=[pose[0]+Math.cos(pose[3])*.45,pose[1]+Math.sin(pose[3])*.45,pose[2]];
+   const tip=project(heading);
+   line([pose,heading],color);
+   ctx.beginPath();ctx.arc(x,y,7,0,Math.PI*2);
+   ctx.fillStyle=color;ctx.fill();ctx.strokeStyle=ink.halo;ctx.lineWidth=2;ctx.stroke();
+   ctx.save();ctx.translate(x,y);ctx.rotate(Math.atan2(tip[1]-y,tip[0]-x));
+   ctx.beginPath();ctx.moveTo(13,0);ctx.lineTo(5,-5);ctx.lineTo(5,5);ctx.closePath();ctx.stroke();ctx.fill();
+   ctx.beginPath();ctx.arc(0,0,5,0,Math.PI*2);ctx.fill();ctx.restore()}
+ if(selected||goal){const mark=selected||goal;const [x,y]=project([mark[0],mark[1],tagOverlay?.destination?.[2]??pose?.[2]??cz]);ctx.strokeStyle=ink.route;ctx.lineWidth=3;ctx.strokeRect(x-5,y-5,10,10)}
  if(tagOverlay){
    const {points,corners,destination}=tagOverlay;
-   if(tagOverlay.wall_corners){const wall=tagOverlay.wall_corners;line([...wall,wall[0]],'#60e2be')}
-   line([...corners,corners[0]],'#ff4444');
-   ctx.fillStyle='#ff4444';
+   if(tagOverlay.wall_corners){const wall=tagOverlay.wall_corners;line([...wall,wall[0]],ink.dock)}
+   line([...corners,corners[0]],ink.tag);
+   ctx.fillStyle=ink.tag;
    for(const corner of corners){const [x,y]=project(corner);ctx.beginPath();ctx.arc(x,y,3,0,2*Math.PI);ctx.fill()}
-   ctx.fillStyle='#ff2424';
    for(const pt of points){const [x,y]=project(pt);ctx.fillRect(x-2,y-2,4,4)}
    const [x,y]=project(destination);
    ctx.beginPath();ctx.arc(x,y,8,0,2*Math.PI);ctx.moveTo(x-12,y);ctx.lineTo(x+12,y);ctx.moveTo(x,y-12);ctx.lineTo(x,y+12);
-   ctx.strokeStyle='#ff9ee0';ctx.lineWidth=2;ctx.stroke();
-   ctx.font='bold 13px system-ui';ctx.strokeStyle='#101c24';ctx.lineWidth=3;
-   ctx.strokeText('Destino',x+14,y-6);ctx.fillStyle='#ff9ee0';ctx.fillText('Destino',x+14,y-6);
+   ctx.strokeStyle=ink.route;ctx.lineWidth=2;ctx.stroke();
+   if(!approach||exitRoute)label('Destino',x,y,ink.route);
    el('tagInfo').textContent='AprilTag '+tagOverlay.id+(tagOverlay===activeReference?.overlay?' · referência salva':'')+(tagOverlay.wall?' · centro da parede do fundo':' · projeção anterior')+' · '+points.length+' retornos LiDAR em vermelho · destino X '+destination[0].toFixed(2)+' m, Y '+destination[1].toFixed(2)+' m'+(tagOverlay.calibrated?'':' · calibração óptica pendente');
  }else{el('tagInfo').textContent=''}
+ paintCaptions();
  el('empty').hidden=!!pts.length||!!pose
 }
 function drawLivePreview(cloud, rover){
@@ -117,10 +366,10 @@ function drawLivePreview(cloud, rover){
    extent=Math.max(extent,Math.abs(cloud[i]-rover[0])*h/w,Math.abs(cloud[i+1]-rover[1]));
  }
  const scale=.45*h/extent;
- g.clearRect(0,0,w,h);g.fillStyle='#65cde4';
+ g.clearRect(0,0,w,h);g.fillStyle=palette[32];
  for(let i=0;i<cloud.length;i+=3)
    g.fillRect(w/2+(cloud[i]-rover[0])*scale,h/2-(cloud[i+1]-rover[1])*scale,1.5,1.5);
- g.fillStyle=g.strokeStyle='#fff';g.beginPath();g.arc(w/2,h/2,3,0,2*Math.PI);g.fill();
+ g.fillStyle=g.strokeStyle=ink.rover;g.beginPath();g.arc(w/2,h/2,3,0,2*Math.PI);g.fill();
  g.beginPath();g.moveTo(w/2,h/2);g.lineTo(w/2+12*Math.cos(rover[3]),h/2-12*Math.sin(rover[3]));g.stroke();
  el('livePreview').hidden=false;
 }
@@ -138,6 +387,7 @@ function motivoDeEspera(state, choice){
    ['concluída','interrompida'].includes(xy.state) && !state.goal && !selected;
  if(xy.state && xy.state!=='livre' && (state.goal || xy.collection===state.collection || xy.state==='executando' || lastDock)){
    let label=(lastDock?'Última entrada · ':'Raspberry · ')+xy.state+(xy.kind!=='docking'&&xy.distance!=null?' · erro X,Y '+xy.distance.toFixed(3)+' m':'')+(xy.kind!=='docking'&&Number.isFinite(xy.heading_error_deg)?' · erro de rumo '+xy.heading_error_deg.toFixed(1)+'°':'')+(xy.stage?' · alvo '+xy.stage:'')+(xy.home_status?' · Home '+xy.home_status:'')+(xy.message?' · '+xy.message:'');
+   if(Number.isFinite(xy.p1_error_cm))label+=' · Passagem em P1: '+xy.p1_error_cm.toFixed(1)+' cm do eixo';
    if(!xy.online)label+=' · sem confirmação recente do rover';
    if(lastDock||state.goal||xy.state==='executando'||(!selected&&state.ready))return label;
  }
@@ -151,6 +401,8 @@ function motivoDeEspera(state, choice){
 }
 function clearCurrentPose(keepSavedGeometry=false){
  candidate(null);el('livePreview').hidden=true;
+ previewContext=null;previewAuto=true;el('previewDock').disabled=true;
+ hidePreview('Aguardando comunicação e localização atuais.');
  pose=selected=null;
  if(!keepSavedGeometry)goal=tagOverlay=approachPoints=dockWall=null;
  trail=[];route=[];picking=navReady=tagReady=autoReady=false;
@@ -159,6 +411,46 @@ function clearCurrentPose(keepSavedGeometry=false){
 }
 function pausedMapLabel(count){
  return count?'Coleta pausada · '+count.toLocaleString('pt-BR')+' pontos acumulados':'Aguardando dados atuais da Raspberry';
+}
+function reportedDockRoute(job,rover){
+ if(job.recovering||job.checking_final_hold||job.stage==='acesso a P2 bloqueado')return [];
+ if(job.leg_index===0&&job.via_p2?.length)return [rover,...job.via_p2];
+ if(job.leg_index===1&&job.axis_target&&job.approach_points?.length===3)
+   return [rover,job.axis_target,...job.approach_points.slice(1)];
+ if(['segmento P2 → destino','P1 confirmado → destino'].includes(job.stage)&&job.approach_points?.length===3&&job.leg_index===2)
+   return [rover,job.approach_points[2]];
+ return [];
+}
+// QGroundControl starts a separate FAST-LIO collection on the Pi. Match the
+// station in the displayed map, never assume two collection IDs share XY.
+function missionLayer(state,choice,track,rover){
+ const job=state.xy;
+ if(!rover||!job?.online||job.kind!=='docking'||!['recebida','executando'].includes(job.state)||
+    !(job.report_age_s>=0&&job.report_age_s<3)||job.approach_points?.length!==3)return null;
+ const valid=p=>Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1]);
+ const points=job.approach_points;
+ if(!points.every(valid))return null;
+ const mapId=choice?(track?.docking?.map_id??track?.map_id):stationMapId;
+ const registered=mapId!=null&&mapId===job.map_id?stations[job.tag_id]:null;
+ const raw=job.fast_lio_pose;
+ const shared=!choice&&!state.motion_filter&&(job.collection===state.collection||
+   (valid(raw)&&Math.hypot(raw[0]-rover[0],raw[1]-rover[1])<.5&&
+    Math.cos(raw[3]-rover[3])>Math.cos(Math.PI/4)));
+ if(shared){
+   return {points,wall:registered?.wall,route:reportedDockRoute(job,rover)};
+ }
+ // The saved map and a re-localized live layer can be rotated and translated.
+ // Express the route in the station frame, keeping the displayed rover pose.
+ const local=registered?.approach_points;
+ if(local?.length!==3||!local.every(valid))return null;
+ const heading=p=>Math.atan2(p[2][1]-p[0][1],p[2][0]-p[0][0]);
+ const angle=heading(local)-heading(points),c=Math.cos(angle),s=Math.sin(angle);
+ const route=reportedDockRoute(job,rover).map((p,i)=>{
+   if(!i)return rover;
+   const x=p[0]-points[2][0],y=p[1]-points[2][1];
+   return [local[2][0]+c*x-s*y,local[2][1]+s*x+c*y];
+ });
+ return {points:local,wall:registered.wall,route};
 }
 async function refresh(){
  const v=version, run=++refreshNumber, started=performance.now();
@@ -210,14 +502,19 @@ async function refresh(){
  if(!choice && state.collection!==collection){
    collection=state.collection;pts=new Float32Array();selected=null;picking=false;
  }
+ reportedPassages=false;
  if(!choice){
    const reference=state.live_reference||{};
    tagOverlay=state.tag_overlay||reference.overlay||null;dockWall=tagOverlay?.wall||reference.wall||null;
    exclusion=state.exclusion||0;radius=state.radius;pose=state.pose;trail=state.trail||[];route=state.route||[];goal=state.goal;stale=state.pose_age>1;
    const xy=state.xy||{};
-   approachPoints=xy.collection===state.collection&&xy.state==='executando'?xy.approach_points:null;
+   approachPoints=xy.kind!=='docking'&&xy.collection===state.collection&&xy.state==='executando'?xy.approach_points:null;
    exitRoute=Boolean(approachPoints)&&xy.kind==='saida';
-   if(state.live_connected&&xy.collection===state.collection&&xy.state==='executando'&&xy.pose&&xy.online&&xy.report_age_s>=0&&xy.report_age_s<3){if(!state.motion_filter)pose=xy.pose;route=[pose,...(xy.approach_points||[xy.goal]).slice(xy.leg_index||0)]}
+   if(xy.kind==='docking'||tagPending)route=[];
+   if(state.live_connected&&xy.collection===state.collection&&xy.state==='executando'&&xy.pose&&xy.online&&xy.report_age_s>=0&&xy.report_age_s<3){
+     if(!state.motion_filter)pose=xy.pose;
+     if(xy.kind!=='docking')route=[pose,...(xy.approach_points||[xy.goal]).slice(xy.leg_index||0)];
+   }
    if(xy.collection&&xy.collection!==state.collection){goal=null;route=[]}
    if(!state.goal && !state.tag_overlay && reference.goal)goal=reference.goal;
  }
@@ -234,7 +531,7 @@ async function refresh(){
  navReady=tagReady&&!!state.xy.online&&state.ready;
  el('tag').title=navReady?'Localizar no mapa ativo da Raspberry e navegar à estação mais próxima':(state.guided_wait||'Aguarde dados recentes do rover');
  el('pick').disabled=!!choice||!pose||stale;el('go').disabled=!navReady||!selected;el('calibrate').disabled=!tagReady;el('tag').disabled=!navReady;
- el('stop').disabled=!state.goal||state.xy.state==='enviando';el('navstate').textContent=(!choice&&state.nav_enabled?'GUIDED · ':'')+motivoDeEspera(state,choice);
+ el('stop').disabled=!state.goal||state.xy.state==='enviando';el('navstate').textContent=(!choice&&state.nav_enabled?((state.xy?.station_action||'GUIDED')+' · '):'')+motivoDeEspera(state,choice);
  el('status').textContent=state.offline?'Arquivo local':!state.live_connected?
    pausedMapLabel(state.count)+(state.age===null?'':' · última varredura aceita há '+Math.floor(state.age)+' s')+
    (state.error?' · '+state.error:'')+(state.restarting?' · '+state.estimator_status:''):
@@ -246,6 +543,7 @@ async function refresh(){
  el('clearMask').hidden=!!choice||!state.exclusion;
  el('clearMask').disabled=el('reset').disabled||!!state.error;
  el('mask').textContent=choice?'':(state.capturing||capturePending)?'Capturando com o rover parado…':exclusion?'Raio de exclusão: '+(100*exclusion).toLocaleString('pt-BR',{maximumFractionDigits:1})+' cm (laranja)':'';
+ let shownFloor=[];
  let data,charging=null,localizing='',showLive=!choice,visualFix=false,poseUntil=freshUntil;
  if(!choice||!connected()||selecting)candidate(null);
  if(!choice||!connected())el('livePreview').hidden=true;
@@ -259,6 +557,7 @@ async function refresh(){
      savedMap={name:choice,points:new Float32Array(points),track};
    }
    const track=savedMap.track;
+   shownFloor=track.docking?.floor_runs||[];
    data=savedMap.points;stations=track.docking?.stations||{};route=[];exitRoute=false;
    charging=track.docking?.charging_point;
    approachPoints=track.docking?.approach_points||null;dockWall=track.docking?.wall||track.tag_overlay?.wall||null;
@@ -288,7 +587,7 @@ async function refresh(){
    }
  }
  if(showLive){
-   data=await liveCloud(state);
+   [data,shownFloor]=await Promise.all([liveCloud(state),request('/floor',{headers:{'X-Rover-Collection':state.collection},signal:AbortSignal.timeout(8000)}).then(r=>r.json())]);
    if(obsolete())return;
    if(!data.length&&!connected()&&state.count&&displayFrame==='live-'+state.collection)data=pts;
  }
@@ -300,7 +599,7 @@ async function refresh(){
  stale=!visualFix&&(!connected()||state.pose_age>1);
  const currentFrame=showLive?'live-'+state.collection:choice;
  const fitView=displayFrame!==currentFrame||!pts.length;
- displayFrame=currentFrame;pts=data;
+ displayFrame=currentFrame;pts=data;floorPath=floorOutline(shownFloor);
  el('coords').textContent=pose?(choice&&!showLive?'Rover no mapa salvo':'Rover ao vivo')+' · X '+pose[0].toFixed(2)+' m · Y '+pose[1].toFixed(2)+' m':(localizing||'Sem posição');
  if(choice)el('status').textContent='Mapa salvo · '+choice+' · '+(data.length/3).toLocaleString('pt-BR')+' pontos · '+localizing;
  clearTimeout(poseTimer);
@@ -314,9 +613,45 @@ async function refresh(){
      ? 'GPS '+gps.latitude.toFixed(7)+', '+gps.longitude.toFixed(7) : 'Sem posição GPS no salvamento';
    el('coords').textContent+=' | Recarga X '+charging.xy[0].toFixed(2)+' m · Y '+charging.xy[1].toFixed(2)+' m · '+position;
  }
+ const layer=connected()&&!selecting?missionLayer(state,choice,savedMap?.track,pose):null;
+ if(layer){
+   approachPoints=layer.points;exitRoute=false;
+   dockWall=layer.wall||null;route=layer.route;
+   goal=approachPoints[2];tagOverlay=null;
+   reportedPassages=job.leg_index===0&&route.length>1;
+ }
+ if(previewMode){
+   const available=connected()&&pose&&!stale&&!selecting&&!state.motion_filter&&!state.restarting;
+   const busy=['recebida','executando','enviando'].includes(job.state);
+   const docking=!!layer;
+   const ready=available&&!tagPending&&!state.goal&&!state.auto_busy&&!busy;
+   const key=JSON.stringify([state.collection,choice,state.map_selection?.revision]);
+   previewContext=ready?{key,name:choice,revision:state.map_selection.revision,collection:state.collection}:null;
+   if(!ready){
+     previewAuto=true;
+     if(docking){
+       hidePreview((route.length?'Rota confirmada pela Raspberry em rosa':'Referências da estação')+' · '+(job.stage||job.state));
+     }else if(available&&tagPending){
+       el('previewInfo').textContent='Aguardando rota confirmada pela Raspberry. '+
+         (preview?'A prévia anterior permanece como referência.':'');
+     }else{
+       hidePreview('Prévia disponível com FAST-LIO localizado, filtro desligado e sem manobra em execução.');
+     }
+   }
+   if(preview && (preview.key!==key || performance.now()>preview.until ||
+       Math.hypot(state.pose[0]-preview.raw[0],state.pose[1]-preview.raw[1])>.35 ||
+       Math.cos(state.pose[3]-preview.raw[3])<Math.cos(Math.PI/9))){
+     hidePreview('A prévia venceu ou o rover mudou de posição. Recalcule para atualizar.');
+   }
+   el('previewDock').disabled=!ready||previewPending;
+   if(ready&&previewAuto&&!previewPending&&!document.hidden&&performance.now()>=nextPreview){previewAuto=false;calculatePreview()}
+ }
+ const missionKey=layer?JSON.stringify([job.id,currentFrame]):null;
  if(fitView&&pts.length)frame();else draw();
+ if(missionKey&&missionKey!==missionFrame)frameMarks([pose,...approachPoints,...route]);
+ if(missionKey||!['recebida','executando'].includes(job.state))missionFrame=missionKey;
  const key=!choice&&tagOverlay&&state.tag_overlay?JSON.stringify([collection,tagOverlay.id,tagOverlay.destination]):null;
- if(key&&key!==focusedTag)frameTag();
+ if(key&&key!==focusedTag&&!preview)frameTag();
  focusedTag=key;
  if(choice&&!pose&&connected()&&state.pose){
    try{
@@ -324,7 +659,7 @@ async function refresh(){
      if(!obsolete()&&connected())drawLivePreview(cloud,state.pose);
    }catch{if(!obsolete())el('livePreview').hidden=true}
  }
- }catch(e){if(obsolete())return;clearTimeout(poseTimer);clearCurrentPose();el('dockErrors').textContent='';
+ }catch(e){if(obsolete())return;clearTimeout(poseTimer);clearCurrentPose();floorPath=new Path2D();el('dockErrors').textContent='';
  if(choice&&savedMap?.name===choice)pts=savedMap.points;
  else if(choice||displayFrame!=='live-'+collection)pts=new Float32Array();
  el('motionFilter').disabled=el('save').disabled=el('pick').disabled=true;el('coords').textContent='Sem posição atual';
@@ -342,8 +677,10 @@ el('motionFilter').onchange=async()=>{
  finally{changingFilter=false;await refresh()}
 };
 function resetView(){
+ floorPath=new Path2D();
+ previewContext=null;previewAuto=true;hidePreview('');
  candidate(null);el('livePreview').hidden=true;stations={};
- clearTimeout(poseTimer);savedMap=activeReference=null;displayFrame=null;picking=tagReady=autoReady=navReady=false;
+ clearTimeout(poseTimer);savedMap=activeReference=null;displayFrame=null;missionFrame=null;picking=tagReady=autoReady=navReady=false;
  dockWall=approachPoints=tagOverlay=selected=goal=pose=null;trail=[];route=[];pts=new Float32Array();
  for(const id of ['go','auto','tag','calibrate','pick','save','reset','lio','capture'])el(id).disabled=true;
  el('notice').textContent=el('coords').textContent='';draw()
@@ -485,5 +822,6 @@ canvas.onpointerdown=e=>{if(picking){picking=false;if(!pose||stale||select.value
 canvas.onpointermove=e=>{if(!drag)return;let x=e.clientX-drag[0],y=e.clientY-drag[1];if(drag[2]){dx+=x;dy+=y}else{angle+=x*.009;tilt=Math.max(-Math.PI/2,Math.min(Math.PI/2,tilt+y*.009))}drag=[e.clientX,e.clientY,drag[2]];draw()};
 canvas.onpointerup=canvas.onpointercancel=()=>drag=null;
 canvas.onwheel=e=>{e.preventDefault();zoom=Math.max(.08,Math.min(100,zoom*Math.exp(-e.deltaY*.001)));draw()};
+if(window.ResizeObserver)new ResizeObserver(draw).observe(canvas);
 window.onresize=draw;poll();
 </script></html>

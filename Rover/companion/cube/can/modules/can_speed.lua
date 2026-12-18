@@ -243,7 +243,7 @@ function M.check_slip(k, now, enabled)
     local diff = math.abs(fb.wheel_rpm - sd.rpm_mean)
     -- Only ESCs that exist: an empty slot (ESC 5..8 on this rover) reads 0 rpm
     -- and looked like a slipping wheel whenever its side passed ESC_SLIP
-    if fb.detected and enabled and k.slip > 0 and diff > k.slip then
+    if fb.drive_ready and enabled and k.slip > 0 and diff > k.slip then
       slip_since[i + 1] = slip_since[i + 1] or now
       if now - slip_since[i + 1] >= K.SLIP_MS then
         any = true
@@ -331,8 +331,11 @@ function M.run_control()
   local armed = arming:is_armed()
   local safety_live = not SRV_Channels:get_safety_state()
   local estop = SRV_Channels:get_emergency_stop()
-  local outputs_ok = C.latched_can and safety_live and not estop and mask_valid() and all_healthy()
-  local enabled = outputs_ok and (armed or (k.speed_mode and hold_disarmed))
+  M.partial_manual = (k.opt & K.OPT_PARTIAL_MANUAL) ~= 0 and script_mixer_active()
+      and selector() == R.TUNE_MODE.NORMAL and vehicle:get_mode() == R.DRIVING_MODES.MANUAL
+  local radio_ok = not M.partial_manual or rc:has_valid_input()
+  local neutral = radio_ok and C.cmd_seq_ms and now - C.cmd_seq_ms <= K.CMD_STALE_MS
+      and C.cmd_mode == R.DRIVING_MODES.MANUAL and C.cmd_l == 0 and C.cmd_r == 0
 
   -- Feedback per wheel and per side.
   -- rpm_mean / rpm_lag feed the slip warning and desaturation. Each wheel PI
@@ -351,7 +354,14 @@ function M.run_control()
   for i = 0, K.MAX_FB - 1 do
     local fb = esc[i + 1]
     fb.wheel_rpm = direction(i) * fb.rotor_rpm / k.gear
-    if fb.detected then
+    local fresh = healthy(i, now)
+    if not fresh or not radio_ok then
+      fb.manual_ready = false
+    elseif not armed or (M.partial_manual and neutral) then
+      fb.manual_ready = true
+    end
+    fb.drive_ready = fresh and (not M.partial_manual or (is_throttle(i) and fb.manual_ready))
+    if fb.drive_ready then
       local s = side_of(i)
       sum[s] = sum[s] + fb.wheel_rpm
       count[s] = count[s] + 1
@@ -365,8 +375,18 @@ function M.run_control()
         fast[s] = progress
         fast_i[s] = i
       end
+    elseif fb.detected then
+      C.reset_wheel_control(fb)
     end
   end
+  local feedback_ok
+  if M.partial_manual then
+    feedback_ok = radio_ok and C.cmd_mode == R.DRIVING_MODES.MANUAL and (count[1] + count[2] > 0)
+  else
+    feedback_ok = all_healthy()
+  end
+  local outputs_ok = C.latched_can and safety_live and not estop and mask_valid() and feedback_ok
+  local enabled = outputs_ok and (armed or (k.speed_mode and hold_disarmed and not M.partial_manual))
   -- Divergence threshold: ESC_SLIP when set, otherwise 10% of ESC_RPM (min 40).
   local diverge_rpm = k.slip > 0 and k.slip or math.max(0.1 * k.max_rpm, 40)
   for s = 1, 2 do
@@ -412,7 +432,7 @@ function M.run_control()
     for i = 0, K.MAX_FB - 1 do
       local fb = esc[i + 1]
       fb.tc_full = false
-      if fb.detected then
+      if fb.drive_ready then
         fb.current_a = constrain(wheel_currents[i + 1], -k.max_current, k.max_current)
         raw[i + 1] = direction(i) * fb.current_a * K.RAW_PER_AMP
       end
@@ -449,7 +469,7 @@ function M.run_control()
     end
     for i = 0, K.MAX_FB - 1 do
       local fb = esc[i + 1]
-      if fb.detected then
+      if fb.drive_ready then
         local s = side_of(i)
         local sd = side[s]
         local wgoal = goals[s]
@@ -521,7 +541,7 @@ function M.run_control()
     end
     for i = 0, K.MAX_FB - 1 do
       local fb = esc[i + 1]
-      if fb.detected then
+      if fb.drive_ready then
         local sd = side[side_of(i)]
         fb.integrator = 0
         fb.boost = 0

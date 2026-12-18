@@ -788,9 +788,13 @@ void GCS_MAVLINK_Rover::handle_message(const mavlink_message_t &msg)
 
     case MAVLINK_MSG_ID_NAMED_VALUE_INT: {
         if (msg.sysid == mavlink_system.sysid && msg.compid == MAV_COMP_ID_PATHPLANNER &&
-            rover.control_mode == &rover.mode_guided && rover.arming.is_armed()) {
+            (rover.control_mode == &rover.mode_guided || rover.station.active()) && rover.arming.is_armed()) {
             mavlink_named_value_int_t fix;
             mavlink_msg_named_value_int_decode(&msg, &fix);
+            if (rover.station.active() && strncmp(fix.name, "ST_", 3) == 0) {
+                rover.station.receive(fix);
+                break;
+            }
             if (strncmp(fix.name, "DOCK_FIX", sizeof(fix.name)) == 0 && fix.value == 1) {
                 rover.mode_guided.note_dock_fix(fix.time_boot_ms);
                 break;

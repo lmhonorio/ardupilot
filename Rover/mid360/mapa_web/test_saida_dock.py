@@ -128,6 +128,11 @@ class SaidaTest(unittest.TestCase):
                 np.testing.assert_allclose(points, scan, atol=1e-6)
                 ref.observe(now+.2, lambda: scan+12, None)
                 self.assertFalse(ref.docked(now+.2))
+                self.assertFalse(ref.outside_station)
+                for pose in ([.25,0.,0.,0.], [0.,0.,0.,math.radians(25)]):
+                    with patch.object(ref.registration, 'match', return_value=(pose, 0.)):
+                        ref.observe(now+.4, lambda: scan, None)
+                        self.assertTrue(ref.outside_station)
 
     @patch.object(orders, 'status', return_value={'state':'livre'})
     def test_handoff_requires_ack_and_operator_authority(self, _):

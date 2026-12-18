@@ -1,0 +1,16 @@
+name: rover-relogio
+services:
+  ntp:
+    build: .
+    image: rover-ntp:local
+    container_name: rover-ntp
+    restart: unless-stopped
+    ports:
+      - "${ROVER_NTP_BIND_IP:?Informe o IPv4 do PC na rede do rover}:123:123/udp"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /run/chrony:uid=100,gid=102,mode=0750
+    logging:
+      options: {max-size: 1m, max-file: "2"}

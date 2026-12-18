@@ -13,7 +13,7 @@ from recuperacao_dock import match_station, station_camera, tag_seed
 
 
 class Recovery(TestCase):
-    def run_job(self, *, goal=.36, intervention=None, outage=True, selection=None, passive=False, kind='docking'):
+    def run_job(self, *, goal=.36, intervention=None, outage=True, selection=None, passive=False, kind='docking', native=False):
         clock, x, v = 100., 0., 0.
         self.commands = []
         node = mock.Mock()
@@ -59,7 +59,27 @@ class Recovery(TestCase):
                     assert not (linear or angular) or clock >= self.require_lio_after
                 self_commands.append((linear,angular))
                 v = linear
-        ctl = FakeControl(node)
+        if native:
+            from estacao import StationControl
+            class NativeControl(StationControl):
+                def send(self, token, action, value=0):
+                    nonlocal v
+                    assert token == 123
+                    events.append(action)
+                    if action == 'ST_MOVE':
+                        v = (((value >> 11) & 1023)-512)/1000.
+                        self_commands.append((v, ((value & 2047)-1024)/1000.))
+                    elif action == 'ST_STOP':
+                        v = 0.
+                        self.latest = clock, 123, 'ST_HELD', -1
+                    elif action == 'ST_GO':
+                        self.latest = clock, 123, 'ST_DOCK', -1
+            ctl = NativeControl(node,123,False)
+            ctl.state_cb(state('AUTO'))
+            ctl.latest = clock,123,'ST_DOCK',-1
+            node.count_publishers.return_value = 0
+        else:
+            ctl = FakeControl(node)
         ctl.require_lio_after = getattr(self, 'require_lio_after', None)
         def tick(_delay):
             nonlocal clock, x
@@ -77,6 +97,8 @@ class Recovery(TestCase):
                 mode = 'MANUAL'
             if ctl.phase == 'hold_do_executor' and intervention == 'disarm':
                 armed = False
+            if native:
+                ctl.latest = (clock, *ctl.latest[1:])
             ctl.state_cb(state(mode, armed))
             lidar = not outage or not 101.6 < clock < 106.5
             if intervention == 'perda_final' and mode=='HOLD':
@@ -86,7 +108,7 @@ class Recovery(TestCase):
                 odom.pose = Msg(pose=Msg(orientation=Msg(x=0.,y=0.,z=0.,w=1.)))
                 pair(Msg(header=Msg(frame_id='camera_init')), odom)
             assert clock < 150, (ctl.phase, x, events, reports[-1:])
-        meta = dict(kind=kind, tag_id=0, goal=[goal,0.], sign=1, origin=[0.,0.,0.],
+        meta = dict(floor_runs=[[y,-70,70] for y in range(-12,13)],kind=kind, tag_id=0, goal=[goal,0.], sign=1, origin=[0.,0.,0.],
                     wall=dict(center=[goal+.3,0.,.2],across=[0,-1,0],up=[0,0,1]),
                     wall_center=[goal+.3,0.,.2], pose=[0.,0.,0.,0.], stamp=clock,
                     yaw=0., exclusion=.4, motion_filter=True)  # map acquired with the experimental layer
@@ -97,6 +119,18 @@ class Recovery(TestCase):
         with contextlib.ExitStack() as stack:
             def replace(target, value):
                 stack.enter_context(mock.patch(target, value))
+            # Terminal/recovery fixtures start downstream of P1, in the same order.
+            # Reproduce the two registered samples crossing P1 before the outage.
+            if kind=='docking' and goal<1.:
+                make_route = worker.Percurso
+                def route_with_history(*args,**kw):
+                    route = make_route(*args,**kw)
+                    p1 = route.points[1][0]
+                    for offset,ts in ((-.02,99.5),(.01,99.7)):
+                        route.step([p1+offset,0.,0.,0.],ts)
+                    self.assertIsNotNone(route.p1_error)
+                    return route
+                replace('executar_xy.Percurso',route_with_history)
             replace('time.time', lambda:clock)
             replace('time.monotonic', lambda:clock)
             replace('time.sleep', tick)
@@ -104,6 +138,11 @@ class Recovery(TestCase):
             replace('executar_xy.Subscriber',mock.Mock())
             replace('executar_xy.TimeSynchronizer',lambda *_:Msg(registerCallback=register))
             replace('executar_xy.Controle',lambda _:ctl)
+            if native:
+                meta['station_token'] = 123
+                replace('estacao.StationControl',lambda *_:ctl)
+                replace('externalnav_dock.DockSource',mock.Mock())
+                replace('medicao_final_dock.medir_apos_hold',mock.Mock(return_value={}))
             replace('home_xy.HomeDestino',mock.Mock())
             replace('executar_xy.Map.lidar_pose',lambda *_:[x,lateral,0.,yaw])
             replace('executar_xy.stamp',lambda _:clock)
@@ -111,8 +150,79 @@ class Recovery(TestCase):
             replace('common.ros_cloud.cloud_xyz',lambda _:np.zeros((60,3)))
             replace('localizacao_xy.Localizacao.match',lambda _,scan,raw,ex:(list(raw),.04))
             replace('recuperacao_dock.station_camera',lambda *_:contextlib.nullcontext(None))
-            return worker.navigate(meta, np.zeros((60,3)), lambda: intervention=='cancel' and
+            reference = np.tile([0.,2.,.4],(60,1))
+            if intervention=='retorno_no_eixo':
+                reference[-1]=[goal,.25,.4]
+            return worker.navigate(meta, reference, lambda: intervention=='cancel' and
                                    ctl.phase=='hold_do_executor', lambda **kw:reports.append(kw), passive=passive)
+
+    def test_native_auto_keeps_ownership_across_lidar_recovery(self):
+        result = self.run_job(goal=1.27, native=True)
+        self.assertTrue(result['p1_confirmed'] and result['final_pose_stable'])
+        self.assertTrue(any(v > 0 for v, _ in self.commands))
+        self.assertEqual([e for e in self.events if e != 'ST_MOVE'], ['ST_STOP', 'ST_GO', 'ST_STOP'])
+        self.assertLessEqual(result['distance'],.05)
+
+    def test_real_order_requires_measured_p1_after_localization_recovery(self):
+        result=self.run_job(goal=1.27)
+        self.assertTrue(result['p1_confirmed'] and result['hold_confirmed'])
+        self.assertAlmostEqual(result['p1_error_cm'],0.)
+        self.assertTrue(any(r.get('leg_index')==1 and not r.get('p1_confirmed') for r in self.reports))
+        self.assertLess(self.events.index('GUIDED'),len(self.events)-1)
+
+    @mock.patch.dict('os.environ', DOCK_AVOIDANCE='0')
+    def test_direct_entry_through_p2_and_p1_without_planner(self):
+        with mock.patch.object(worker,'AcessoP2',side_effect=AssertionError):
+            result = self.run_job(goal=3.38, native=True, intervention='retorno_no_eixo', outage=False)
+        self.assertTrue(result['p1_confirmed'] and result['hold_confirmed'])
+        self.assertTrue(any(r.get('via_p2') and r['obstacle_avoidance'] is False for r in self.reports))
+        self.assertLessEqual(result['distance'],.05)
+
+    @mock.patch.dict('os.environ', DOCK_AVOIDANCE='1')
+    def test_final_mapped_obstacle_vetoes_motion(self):
+        with self.assertRaisesRegex(ValueError, 'Eixo bloqueado'):
+            self.run_job(intervention='retorno_no_eixo',outage=False)
+        self.assertFalse(any(v or w for v,w in self.commands))
+
+    @mock.patch.dict('os.environ', DOCK_AVOIDANCE='0')
+    def test_proximity_only_until_p1_and_reset_on_new_order(self):
+        # The simulated rover travels along +X. P1 is at 0.27 m.
+        with mock.patch.object(worker, 'immediate_contact',
+                               side_effect=lambda scan, raw, radius: raw[0] >= .27) as probe:
+            result = self.run_job(goal=1.27, native=True, outage=False)
+        self.assertTrue(result['p1_confirmed'] and result['hold_confirmed'])
+        self.assertTrue(probe.called)
+        self.assertTrue(all(call.args[1][0] < .27 for call in probe.call_args_list))
+        self.assertTrue(any(r.get('proximity_stop_enabled') is True for r in self.reports))
+        self.assertTrue(any(r.get('proximity_stop_enabled') is False and r['p1_confirmed']
+                            and r['speed_command_m_s'] > 0 for r in self.reports))
+        with mock.patch.object(worker, 'immediate_contact', return_value=True):
+            with self.assertRaisesRegex(ValueError, 'Parada de proximidade'):
+                self.run_job(goal=1.27, native=True, outage=False)
+        self.assertFalse(any(v or w for v,w in self.commands))
+
+    def test_proximity_requires_crossing_and_current_side_of_p1(self):
+        # Rotated axis: P1 at (0, 1), goal at (0, 0), forward along -Y.
+        wall = dict(center=[0.,-.3,.4], across=[-1.,0.,0.], up=[0.,0.,1.])
+        route = worker.Percurso([0.,0.], wall, require_p1=True)
+        before, after = [0.,1.02,0.,-math.pi/2], [0.,.98,0.,-math.pi/2]
+        route.select_start(before)
+        self.assertTrue(worker.direct_proximity_enabled(route, after))
+        route.observe_p1(before, 1.)
+        route.observe_p1(after, 1.1)
+        self.assertEqual(route.p1_error, 0.)
+        self.assertFalse(worker.direct_proximity_enabled(route, after))
+        self.assertTrue(worker.direct_proximity_enabled(route, before))
+        route.p1_error = None
+        self.assertTrue(worker.direct_proximity_enabled(route, after))
+
+    @mock.patch.dict('os.environ', DOCK_AVOIDANCE='0')
+    def test_after_p1_lidar_outage_still_brakes_and_recovery_keeps_crossing(self):
+        with mock.patch.object(worker, 'immediate_contact', return_value=True) as probe:
+            result = self.run_job(outage=True)
+        probe.assert_not_called()
+        self.assertEqual(self.events, ['HOLD','GUIDED','HOLD'])
+        self.assertTrue(result['p1_confirmed'] and result['final_pose_stable'])
 
     def test_outage_hold_resume_same_job_and_complete(self):
         with mock.patch.object(worker, 'FiltroMovimento') as model:

@@ -319,6 +319,23 @@ local function update()
 
   -- Run control output allocation based on the current driving mode
   local vehicle_mode = vehicle:get_mode()
+  -- 716 distinguishes a station item from legacy NAV_SCRIPT_TIME scripts.
+  local station_drive = vehicle_mode == 17 or (vehicle_mode == 8 and param:get("ST_ENABLE") == 1)
+  local station_charge = vehicle_mode == 18
+  if vehicle_mode == 10 and param:get("ST_ENABLE") == 1 then
+    local id, action, _, protocol = vehicle:nav_script_time()
+    if id and protocol == 716 then
+      station_drive = action == 42 or action == 43
+      station_charge = not station_drive
+    end
+  end
+  if station_charge then
+    guided_tick = nil
+    applyControlAllocation(0, 0)
+    return update, GUIDED_PERIOD_MS
+  elseif station_drive then
+    vehicle_mode = DRIVING_MODES.GUIDED
+  end
   if vehicle_mode ~= DRIVING_MODES.AUTO then last_nav_idx = nil end
   if yaw_target_rad and vehicle_mode ~= DRIVING_MODES.STEERING then resetYawControlState() end
   if vehicle_mode ~= DRIVING_MODES.GUIDED then guided_tick = nil end

@@ -64,6 +64,67 @@ ip -br -4 addr show wlan0
 journalctl -u rover-wifi.service -f
 ```
 
+Na rede preferida, se a Pi se associar em 2,4 GHz, o monitor procura a banda de 5 GHz do mesmo SSID a cada três minutos. Solicita a troca quando o sinal de 5 GHz chega a −67 dBm ou melhor. O serviço usa `iw` para desativar a economia de energia da WLAN ao iniciar. Na Raspberry, `iw dev wlan0 link` mostra a frequência e a taxa negociada, e `iw dev wlan0 get power_save` mostra o estado de economia de energia. Em uma instalação nova do Ubuntu, o pacote é `iw`.
+
+## Horário da Raspberry na rede de bancada
+
+O PC publica NTP pela porta UDP 123 da interface do rover. O contêiner consulta referências públicas pela conexão de internet do PC. Ele fornece a hora corrigida mesmo quando o relógio do próprio desktop tem um desvio. O FAST-LIO continua sendo processado na Pi.
+
+No PC de operação, com Docker Compose e o Wi-Fi do rover conectados, use o endereço de `pc.ip` do perfil local. Nesta bancada ele é `192.168.1.186`.
+
+```bash
+cd ~/ardupilot/Rover
+export ROVER_NTP_BIND_IP=192.168.1.186
+docker compose -f rede/ntp/compose.yaml up -d --build
+docker exec rover-ntp chronyc tracking
+```
+
+Confirme `Leap status: Normal`. Para outra rede, atualize o endereço de publicação e a sub-rede autorizada em `rede/ntp/chrony.conf`. Se mudar de PC, ajuste também o nome `grin.local` em `rede/ntp/rover-timesyncd.conf`.
+
+Para instalar a preferência de horário na Raspberry, copie o arquivo a partir do PC. Faça a primeira sincronização com o rover parado e desarmado, pois um relógio muito atrasado pode avançar vários dias durante uma coleta.
+
+```bash
+cd ~/ardupilot/Rover
+scp rede/ntp/rover-timesyncd.conf rover@Rover-1.local:rover-timesyncd.conf
+```
+
+No terminal da Raspberry:
+
+```bash
+sudo install -D -m 644 ~/rover-timesyncd.conf /etc/systemd/timesyncd.conf.d/70-rover.conf
+sudo systemctl restart systemd-timesyncd
+timedatectl timesync-status
+timedatectl show -p NTPSynchronized
+```
+
+A leitura esperada é `NTPSynchronized=yes`. No PC, confira em paralelo se continuam chegando dados atuais:
+
+```bash
+curl -fsS http://127.0.0.1:8765/status | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["fresh"], d["age"], d["pose_wait"])'
+```
+
+No mapScan, a ponte SSH aguarda a confirmação do PC para enviar o lote seguinte. Enquanto aguarda, a Raspberry guarda o par mais recente de nuvem e odometria com a mesma marca de tempo. A trajetória ROS só atravessa a ponte do mapScan quando há um assinante no PC. Mesmo com esse controle, um enlace cujo atraso excede o limite de navegação pode mostrar a posição como desatualizada.
+
+## Acertar o relógio da Raspberry pela Cube na inicialização
+
+A unidade `rover-hora-cube.service` lê UTC em `/mavros/time_reference` no contêiner MAVROS da Raspberry. A cada boot, ela aguarda três referências recentes e coerentes da Cube e um heartbeat desarmado. Se o MAVROS ou a hora válida ainda estiverem indisponíveis, o systemd tenta novamente. O ajuste é feito no relógio do Linux e vale também para os contêineres. A unidade encerra após confirmar a hora. O NTP pode continuar disciplinando o relógio durante a operação.
+
+Para instalar em outra Raspberry com a pilha de telemetria implantada, execute no PC:
+
+```bash
+cd ~/ardupilot/Rover
+scp -r companion/telemetria/relogio rover@Rover-1.local:~/relogio-cube
+ssh -t rover@Rover-1.local 'sudo bash ~/relogio-cube/instalar.sh'
+```
+
+A instalação habilita o serviço para o próximo boot. Na Raspberry, use estes comandos para verificar a diferença sem alterar a hora e consultar o resultado da inicialização:
+
+```bash
+python3 /usr/local/lib/rover-hora-cube/sincronizar.py --verificar
+systemctl is-enabled rover-hora-cube.service
+journalctl -b -u rover-hora-cube.service --no-pager
+```
+
 ## Trocar o Wi-Fi da Pi novamente
 
 1. No PC, edite a lista ordenada `wifi.redes` no perfil privado. Mantenha acesso ao roteador atual e ao novo durante a mudança. A Pi obtém o gateway via DHCP.

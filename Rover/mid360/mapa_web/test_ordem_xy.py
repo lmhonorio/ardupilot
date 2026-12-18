@@ -24,6 +24,38 @@ class OrdemXY(unittest.TestCase):
                          id=uuid.uuid4().hex, stamp=time.time(), origin=[0,0,0],
                          goal=[1,0], pose=[0,0,0,0], sign=1, yaw=0, exclusion=0)
 
+    def test_floor_survives_wire_and_frame_change_without_filling_gaps(self):
+        import cobertura
+        cells = {(x,y) for x in range(-10,11) for y in range(-8,9) if x != 0}
+        meta = dict(self.meta,floor_runs=cobertura.runs(cells))
+        decoded, points = ordem_xy.decode(ordem_xy.encode(meta,self.map))
+        self.assertEqual(cobertura.from_runs(decoded['floor_runs']),cells)
+        np.testing.assert_allclose(points,self.map,atol=1e-6)
+        rotated = cobertura.reframe(decoded['floor_runs'],[0,0],[[0,-1],[1,0]],offset=[.15,.30])
+        self.assertEqual(cobertura.from_runs(rotated),{(y+1,2-x-1) for x,y in cells})
+        self.assertFalse(cobertura.covered_segment(cells,[-1.,0.],[1.,0.],.3))
+        self.assertTrue(cobertura.covered_segment(cells,[-.9,-.30],[-.9,.30],.3))
+
+    def test_registered_order_checks_native_floor_and_preserves_unknown_gap(self):
+        import cobertura
+        cells = {(x,y) for x in range(-15,16) for y in range(-9,10) if x != 0}
+        native = dict(center=[0.,0.,.5], across=[1.,0.,0.])
+        local = dict(center=[1.,2.,.5], across=[0.,-1.,0.])
+        saved = dict(self.meta, kind='mapa', floor_runs=cobertura.runs(cells))
+        blob = ordem_xy.encode(saved,self.map)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/'0.xy'
+            path.write_bytes(blob)
+            meta = dict(kind='docking',map_pose=[-.9,0.,0.,0.],pose=[1.,2.9,0.,0.],
+                        wall=local,map_id=0,tag_id=0,reference_sha256=hashlib.sha256(blob).hexdigest())
+            with patch.object(ordem_xy,'active_map',return_value=(0,path)), patch.object(
+                    ordem_xy,'map_stations',return_value={'0':{'wall':native}}):
+                check = ordem_xy.floor_segment_checker(meta,set())
+                self.assertTrue(check([1.,2.9],[1.3,2.9],.30))
+                self.assertFalse(check([1.,2.9],[1.,1.1],.30))
+                with self.assertRaisesRegex(ValueError,'diverge'):
+                    ordem_xy.floor_segment_checker(dict(meta, map_pose=[0.,0.,0.,0.]),set())
+
     def test_registro_corrige_pose_e_comando_converge(self):
         scan = transform(self.map, [.09, -.1, .04])
         pose, residual = Localizacao(self.map).match(scan, [.09,-.1,0,.04], 0)
@@ -210,6 +242,85 @@ class OrdemXY(unittest.TestCase):
         self.assertIsNone(current['charging_point']['gps']['latitude'])
         self.assertEqual(ordem_xy.station_geometry(current),current)
 
+    def test_docking_captures_line_before_p1_and_follows_it_to_hold(self):
+        from collections import deque
+        from localizacao_xy import Percurso
+        for side in (-.21,.21):
+            for heading in (0.,1.8,-3.12):
+                axis=np.array([math.cos(heading),math.sin(heading)])
+                left=np.array([-axis[1],axis[0]])
+                goal=np.array([1.,-2.])
+                wall=dict(center=[*(goal+.4*axis),.45],across=[*(-left),0.])
+                route=Percurso(goal,wall,require_p1=True)
+                xy=goal-2.97*axis+side*left
+                yaw=heading+2.5
+                delay=deque([(0.,0.)]*2)
+                speed=turn=0.
+                first_on_axis=None
+                for tick in range(850):
+                    v,w,d,done=route.step([*xy,0.,yaw],tick*.1)
+                    if abs((xy-goal)@left)<.05 and first_on_axis is None:
+                        first_on_axis=float((goal-xy)@axis)
+                    if done:
+                        break
+                    delay.append((v,w))
+                    v,w=delay.popleft()
+                    speed+=.4*(v-speed)
+                    turn+=.4*(w-turn)
+                    yaw+=turn*.1
+                    xy+=speed*.1*np.array([math.cos(yaw),math.sin(yaw)])
+                self.assertTrue(done)
+                self.assertIsNotNone(first_on_axis)
+                self.assertGreater(first_on_axis,2.25)
+                self.assertLessEqual(route.p1_error,.05)
+                self.assertLessEqual(math.dist(xy,goal),.05)
+                self.assertLess(abs(math.remainder(heading-yaw, math.tau)),math.radians(1.5))
+
+    def test_axis_guidance_does_not_snap_to_p1_or_chase_lateral_noise_at_goal(self):
+        from localizacao_xy import Percurso
+        wall = dict(center=[.30,0.,.4],across=[0.,-1.,0.])
+        for sign in (-1,1):
+            route = Percurso([0.,0.],wall,require_p1=True)
+            route.step([-1.01,.005*sign,0.,0.],0.)
+            before = route.steering_error
+            route.step([-.99,.005*sign,0.,0.],.15)
+            self.assertEqual(route.index,2)
+            self.assertAlmostEqual(before,route.steering_error,places=3)
+            for i in range(12):
+                pose = [-.19+.013*i,.005*sign*(-1)**i,0.,0.]
+                v,w,_,done = route.step(pose,.25+.1*i)
+                self.assertFalse(done)
+                self.assertAlmostEqual(w,0.)
+            # At four cm, a 5 mm translation must not outweigh six degrees of yaw.
+            _,w,_,done = route.step([-.04,-.005*sign,0.,sign*math.radians(6.)],1.45)
+            self.assertFalse(done)
+            self.assertLess(sign*w,0.)
+
+    def test_aligned_capture_stops_both_outputs_and_latches(self):
+        from localizacao_xy import Percurso
+        wall = dict(center=[.30,0.,.4],across=[0.,-1.,0.])
+        route = Percurso([0.,0.],wall,require_p1=True)
+        route.step([-1.01,0.,0.,0.],0.)
+        route.step([-.99,0.,0.,0.],.15)
+        for i in range(6):
+            route.step([-.07+.006*i,.002,0.,.01],.25+.1*i)
+        for i,dist in enumerate((.018,.043,.08)):
+            v,w,_,done = route.step([-dist,.002,0.,.01],.85+.1*i)
+            self.assertTrue(done)
+            self.assertEqual((v,w),(0.,0.))
+
+    def test_missed_p1_stale_scan_and_new_start_beyond_p1_cannot_finish(self):
+        from localizacao_xy import Percurso
+        wall=dict(center=[.4,0.,.4],across=[0.,-1.,0.])
+        for side,interval in ((.10,.1),(0.,1.)):
+            route=Percurso([0.,0.],wall,require_p1=True)
+            route.step([-1.02,side,0.,0.],1.)
+            with self.assertRaisesRegex(ValueError,'P1'):
+                route.step([-.98,side,0.,0.],1.+interval)
+            self.assertIsNone(route.p1_error)
+        with self.assertRaisesRegex(ValueError,'P1'):
+            Percurso([0.,0.],wall,require_p1=True).step([-.50,0.,0.,0.],1.)
+
     def test_entrada_a_partir_de_varios_rumos(self):
         from localizacao_xy import Percurso
         for x,y,yaw in [(0.,0.,0.), (-1.6,.7,-1.), (-2.,1.,2.1), (-7.,.4,2.8), (-3.,0.,0.)]:
@@ -217,7 +328,7 @@ class OrdemXY(unittest.TestCase):
                 pose = [x,y,0.,yaw]
                 path = Percurso([0.,0.], dict(center=[.5,0.,.4], across=[0,-1,0]))
                 visited = []
-                first = 0 if x <= -3. else 2
+                first = 0 if x <= -3. or abs(y) > .30 else 2
                 for tick in range(4000):
                     index = first if tick == 0 else path.index
                     v,w,d,done = path.step(pose, tick*.05)
@@ -251,11 +362,11 @@ class OrdemXY(unittest.TestCase):
         wall = dict(center=[8.,3.,0.], across=[.6,.8,0.])
         outward, lateral = np.array([.8,-.6]), np.array([.6,.8])
         goal = np.array(wall['center'][:2]) + .5*outward + .2*lateral
-        for offset, expected in [(.10,0), (0.,2), (-.10,2)]:
+        for offset, width, expected in [(.10,2.,0), (0.,2.,0), (-.10,2.,0), (-.8,.10,2)]:
             path = Percurso(goal, wall)
             p2 = np.array(path.points[0])
             # The lateral displacement keeps the rover outside the waypoint acceptance disk.
-            pose = p2 + offset*outward + 2*lateral
+            pose = p2 + offset*outward + width*lateral
             path.step([*pose,0.,math.pi], 1.)
             self.assertEqual(path.index, expected)
             other_side = p2 + (-.2 if expected == 0 else .2)*outward + 2*lateral

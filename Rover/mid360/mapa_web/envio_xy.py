@@ -1,4 +1,5 @@
 """Cliente de entrega e consulta. Nenhum setpoint passa por esta conexão."""
+import cobertura
 import hashlib
 import json
 import math
@@ -101,7 +102,8 @@ class Envio(RemoteOrders):
             meta = dict(version=1, id=uuid.uuid4().hex, collection=collection, frame='camera_init',
                         stamp=live.pose_stamp, pose=list(live.pose), sign=live.axis_sign,
                         origin=live.lidar_origin.tolist(), yaw=live.yaw_offset,
-                        exclusion=live.exclusion, goal=goal)
+                        exclusion=live.exclusion, goal=goal,
+                        floor_runs=cobertura.runs(live.floor_cells | live.reference_floor))
             if key is not None:
                 meta.update(map_id=key, wall=live.dock_wall(key), stable_seconds=live.stable_seconds)
             points = None if reference_only else live.visible_points()
