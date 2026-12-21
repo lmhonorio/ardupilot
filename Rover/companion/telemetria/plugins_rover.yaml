@@ -1,0 +1,27 @@
+# Physical rover only. Raw MAVLink routing to the GCS is independent of plugins.
+/**:
+  ros__parameters:
+    plugin_allowlist:
+      - sys_status
+      - sys_time
+      - command
+      - param
+      - waypoint
+      - geofence
+      - rallypoint
+      - home_position
+      - global_position
+      - local_position
+      - imu
+      - gps_status
+      - gps_rtk
+      - rc_io
+      - setpoint_raw
+      - setpoint_velocity
+      - nav_controller_output
+      - vfr_hud
+      - odometry
+      - obstacle_distance
+      - obstacle_distance_3d
+      - distance_sensor
+      - rangefinder

@@ -13,7 +13,8 @@ from recuperacao_dock import match_station, station_camera, tag_seed
 
 
 class Recovery(TestCase):
-    def run_job(self, *, goal=.36, intervention=None, outage=True, selection=None, passive=False, kind='docking', native=False):
+    def run_job(self, *, goal=.36, intervention=None, outage=True, selection=None, passive=False, kind='docking',
+                native=False, source_at=0., preheld=False):
         clock, x, v = 100., 0., 0.
         self.commands = []
         node = mock.Mock()
@@ -69,14 +70,16 @@ class Recovery(TestCase):
                     if action == 'ST_MOVE':
                         v = (((value >> 11) & 1023)-512)/1000.
                         self_commands.append((v, ((value & 2047)-1024)/1000.))
+                        assert clock >= source_at or self_commands[-1] == (0., 0.)
                     elif action == 'ST_STOP':
                         v = 0.
                         self.latest = clock, 123, 'ST_HELD', -1
                     elif action == 'ST_GO':
+                        assert clock >= source_at
                         self.latest = clock, 123, 'ST_DOCK', -1
             ctl = NativeControl(node,123,False)
             ctl.state_cb(state('AUTO'))
-            ctl.latest = clock,123,'ST_DOCK',-1
+            ctl.latest = clock,123,'ST_HELD' if preheld else 'ST_DOCK',-1
             node.count_publishers.return_value = 0
         else:
             ctl = FakeControl(node)
@@ -140,8 +143,11 @@ class Recovery(TestCase):
             replace('executar_xy.Controle',lambda _:ctl)
             if native:
                 meta['station_token'] = 123
+                meta['station_preheld'] = preheld
                 replace('estacao.StationControl',lambda *_:ctl)
-                replace('externalnav_dock.DockSource',mock.Mock())
+                dock_source = mock.Mock()
+                dock_source.return_value.ready.side_effect = lambda: clock >= source_at
+                replace('externalnav_dock.DockSource',dock_source)
                 replace('medicao_final_dock.medir_apos_hold',mock.Mock(return_value={}))
             replace('home_xy.HomeDestino',mock.Mock())
             replace('executar_xy.Map.lidar_pose',lambda *_:[x,lateral,0.,yaw])
@@ -155,6 +161,27 @@ class Recovery(TestCase):
                 reference[-1]=[goal,.25,.4]
             return worker.navigate(meta, reference, lambda: intervention=='cancel' and
                                    ctl.phase=='hold_do_executor', lambda **kw:reports.append(kw), passive=passive)
+
+    def test_waits_for_externalnav_without_repeated_release(self):
+        result = self.run_job(goal=1.27, native=True, outage=False, source_at=120.)
+        self.assertTrue(result['p1_confirmed'] and result['final_pose_stable'])
+        self.assertEqual([e for e in self.events if e != 'ST_MOVE'], ['ST_STOP','ST_GO','ST_STOP'])
+        lease = [s for s in self.reports if s.get('realign_token') == 123]
+        self.assertGreater(lease[-1]['realign_at']-lease[0]['realign_at'], 8.)
+        self.assertTrue(all(s['externalnav_ready'] is False for s in lease))
+        self.assertEqual([s['resume_count'] for s in self.reports if 'resume_count' in s], [1])
+
+    def test_relocalization_brake_handoff(self):
+        result = self.run_job(goal=1.27, native=True, outage=False, source_at=108., preheld=True)
+        self.assertEqual(self.events[0], 'ST_GO')
+        self.assertTrue(result['p1_confirmed'] and result['final_pose_stable'])
+
+    def test_cancel_native_recovery_before_source_ready(self):
+        for intervention in ('radio','disarm','cancel'):
+            with self.subTest(intervention=intervention), self.assertRaises(ValueError):
+                self.run_job(goal=1.27,native=True,intervention=intervention,outage=False,source_at=130.)
+            self.assertNotIn('ST_GO',self.events)
+            self.assertFalse(any(v or w for v,w in self.commands))
 
     def test_native_auto_keeps_ownership_across_lidar_recovery(self):
         result = self.run_job(goal=1.27, native=True)

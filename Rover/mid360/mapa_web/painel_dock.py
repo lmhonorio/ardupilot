@@ -1,4 +1,5 @@
-"""Publica somente o estado da proteção de entrada no QGroundControl."""
+"""Telemetria de proteção e odometria para o QGroundControl, sem atuar no rover."""
+from collections import deque
 import json
 import os
 import re
@@ -6,6 +7,41 @@ import time
 
 import ordem_xy as orders
 from acesso_p2 import avoidance_enabled, protection_radius
+
+
+class LioPanel:
+    """Rate of distinct FAST-LIO poses and age at the Pi, independent of Wi-Fi delay."""
+    def __init__(self):
+        self.history = deque(maxlen=128)
+        self.latest = None
+
+    def observe(self, msg):
+        if (msg.header.frame_id, msg.child_frame_id) != ('camera_init', 'body'):
+            return
+        ts = msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9
+        now = time.monotonic()
+        if self.latest:
+            previous, received, _ = self.latest
+            if ts == previous:
+                return
+            if ts < previous or now-received > 1.5:
+                self.history.clear()
+        self.history.append(now)
+        while now-self.history[0] > 3.:
+            self.history.popleft()
+        span = now-self.history[0]
+        tenths = round(10*(len(self.history)-1)/span) if span >= 1. else 0
+        self.latest = ts, now, tenths
+
+    def value(self):
+        sample = self.latest
+        if not sample or time.monotonic()-sample[1] > 1.5:
+            return -1
+        ts, _, tenths = sample
+        age_ms = round((time.time()-ts)*1000)
+        if not -100 <= age_ms <= 65535:
+            return -2
+        return (tenths << 16) | max(0, age_ms)
 
 
 def guard_value(root, now):
@@ -39,6 +75,8 @@ def main():
     from rclpy.qos import qos_profile_sensor_data
     from mavros.mavlink import convert_to_rosmsg
     from mavros_msgs.msg import Mavlink
+    from nav_msgs.msg import Odometry
+    from dominio_ros import domain
     from pymavlink import mavutil
     rclpy.init()
     node = rclpy.create_node('painel_docking')
@@ -46,22 +84,29 @@ def main():
     codec = mavutil.mavlink.MAVLink(None, sysid, mavutil.mavlink.MAV_COMP_ID_PATHPLANNER)
     pub = node.create_publisher(Mavlink, f'/uas{sysid}/mavlink_sink', qos_profile_sensor_data)
 
+    panel = LioPanel()
+
+    def send(name, value):
+        ms = int(time.monotonic() * 1000) & 0xffffffff
+        msg = codec.named_value_int_encode(ms, name, value)
+        msg.pack(codec)
+        codec.seq = (codec.seq + 1) % 256
+        pub.publish(convert_to_rosmsg(msg))
+
     def publish():
+        send(b'LIO_DIAG', panel.value())
         try:
             value = guard_value(orders.ROOT, time.time())
         except (OSError, ValueError, TypeError, KeyError, OverflowError) as exc:
             node.get_logger().warning(str(exc), throttle_duration_sec=10.)
             return
-        if value is None:
-            return
-        ms = int(time.monotonic() * 1000) & 0xffffffff
-        msg = codec.named_value_int_encode(ms, b'DK_GUARD', value)
-        msg.pack(codec)
-        codec.seq = (codec.seq + 1) % 256
-        pub.publish(convert_to_rosmsg(msg))
+        if value is not None:
+            send(b'DK_GUARD', value)
 
     node.create_timer(.5, publish)
-    rclpy.spin(node)
+    with domain('painel_odom_lio', int(os.getenv('LIO_DOMAIN_ID', '21'))) as lidar:
+        lidar.create_subscription(Odometry, '/lio_pi/odometry', panel.observe, qos_profile_sensor_data)
+        rclpy.spin(node)
 
 
 if __name__ == '__main__':

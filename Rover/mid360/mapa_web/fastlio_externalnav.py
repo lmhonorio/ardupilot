@@ -9,6 +9,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from ordem_xy import atomic
+from monitor_docking import RecoveryMonitor
 
 
 def pose_value(pose):
@@ -36,7 +37,7 @@ class Alignment:
     def reset(self):
         self.transform = self.rest = self.previous = None
 
-    def advance(self, stamp, sensor, cube, armed):
+    def advance(self, stamp, sensor, cube, armed, *, recovery=None):
         point, rotation = sensor
         attitude = rotation * self.inverted
         base = point - attitude.apply(self.lever)
@@ -45,24 +46,28 @@ class Alignment:
             dt = stamp-t
             if dt == 0:
                 return
+            if recovery and dt > .55:
+                self.rest = None
             if (not 0 < dt <= 1.2 or np.linalg.norm(base-p) > .10 + 3.*dt or
                     (attitude*q.inv()).magnitude() > .12 + 2.5*dt):
                 self.reset()
         self.previous = stamp, base, attitude
         if self.transform is None:
-            if armed or cube is None:
+            if (armed and not recovery) or cube is None:
                 self.rest = None
                 return
             cube_pos, cube_rot = cube
             if self.rest:
-                start, p, q, cp, cq = self.rest
-                if (np.linalg.norm(base-p) > .025 or (attitude*q.inv()).magnitude() > .025
+                start, p, q, cp, cq, owner = self.rest
+                if (owner != recovery or np.linalg.norm(base-p) > .025 or (attitude*q.inv()).magnitude() > .025
                         or np.linalg.norm(cube_pos-cp) > .18 or (cube_rot*cq.inv()).magnitude() > .04):
                     self.rest = None
             if self.rest is None:
-                self.rest = stamp, base, attitude, cube_pos, cube_rot
+                self.rest = stamp, base, attitude, cube_pos, cube_rot, recovery
+                self.count = 1
                 return
-            if stamp - self.rest[0] < 1.:
+            self.count += 1
+            if stamp-self.rest[0] < (2. if recovery else 1.) or (recovery and self.count < 6):
                 return
             self.transform = cube_rot * attitude.inv()
             self.offset = cube_pos - self.transform.apply(base)
@@ -125,6 +130,7 @@ def main():
     mapping = next(iter(config.values()))['ros__parameters']['mapping']
     imu_to_lidar = np.asarray(mapping['extrinsic_T']) * [1., -1., -1.]
     alignment = Alignment(center - imu_to_lidar)
+    monitor = RecoveryMonitor(sysid)
     velocity = Velocity()
     counter_file = Path(os.getenv('LIO_RESET_FILE','/data/externalnav-reset'))
     epoch = int(counter_file.read_text()) if counter_file.exists() else 0
@@ -151,6 +157,7 @@ def main():
         lidar.create_subscription(Odometry, '/lio_pi/odometry', odometry, qos_profile_sensor_data)
         cube.create_subscription(PoseStamped, '/mavros/local_position/pose', anchor, qos_profile_sensor_data)
         cube.create_subscription(State, '/mavros/state', heartbeat, qos_profile_sensor_data)
+        cube.create_subscription(Mavlink, f'/uas{sysid}/mavlink_source', monitor.receive, qos_profile_sensor_data)
         while cube.context.ok():
             time.sleep(.018)
             msg, ref, link = latest, reference, state
@@ -170,10 +177,15 @@ def main():
             last_processed = ts
             try:
                 anchor_pose = (pose_value(ref.pose) if ref and abs(timestamp(ref)-ts) <= .25 else None)
-                result = alignment.advance(ts, pose_value(msg.pose.pose), anchor_pose, link[1].armed)
+                recovery = None
+                if (alignment.transform is None and link[1].armed and time.monotonic()-link[0] < 2.
+                        and -.1 <= time.time()-timestamp(link[1]) < 2.):
+                    recovery = monitor.permission(link[1], ts)
+                result = alignment.advance(ts, pose_value(msg.pose.pose), anchor_pose, link[1].armed,
+                                           recovery=recovery)
                 if result is None:
                     if active:
-                        print('ExternalNav aguarda alinhamento em repouso e desarmado', flush=True)
+                        print('ExternalNav aguarda desarme ou recuperação DOCK freada e confirmada', flush=True)
                     active = False
                     continue
                 pose, cov = mav_pose(*result, msg.pose.covariance)
@@ -185,6 +197,8 @@ def main():
                 continue
             if not active:
                 velocity.samples.clear()
+                if recovery:
+                    print(f'ExternalNav realinhada em repouso no DOCK {recovery[0]}', flush=True)
                 epoch = (epoch + 1) % 256
                 atomic(counter_file, str(epoch).encode())
                 print(f'ExternalNav alinhada, enviando VISION_POSITION_ESTIMATE (sessão {epoch})', flush=True)

@@ -14,11 +14,22 @@ class ExternalNav(unittest.TestCase):
         self.body = Rot.from_euler('z', .63)
         self.origin = np.array([4., -1., .2])
 
-    def sample(self, stamp, d=(0.,0.,0.), yaw=0., armed=False, offset_ref=0.):
+    def sample(self, stamp, d=(0.,0.,0.), yaw=0., armed=False, offset_ref=0., recovery=None):
         q = Rot.from_euler('z', yaw) * self.body
         raw = (self.raw_world.apply(np.array(d)+q.apply(self.offset)),
                self.raw_world*q*Rot.from_euler('x', math.pi))
-        return self.mapper.advance(stamp, raw, (self.origin+offset_ref, self.body), armed)
+        return self.mapper.advance(stamp, raw, (self.origin+offset_ref, self.body), armed, recovery=recovery)
+
+    def test_recovery_requires_two_seconds_of_same_stationary_owner(self):
+        self.align()
+        for i in range(20):
+            self.assertIsNone(self.sample(5.+i*.2,armed=True,recovery=(i//10,'job')))
+        self.assertIsNotNone(self.sample(9.,armed=True,recovery=(1,'job')))
+        self.mapper.reset()
+        for i in range(30):
+            self.assertIsNone(self.sample(10.+i*.2,(.01*i,0.,0.),armed=True,recovery=(2,'job')))
+        for i in range(20):
+            self.assertIsNone(self.sample(18.+i*.6,armed=True,recovery=(2,'job')))
 
     def align(self):
         for i in range(13):

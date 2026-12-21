@@ -20,7 +20,30 @@ cd ~/qgroundcontrol-herelink
 5. Adicione **UNDOCK** com `-1` para a estação atual ou o ID exato. Em seguida, adicione os waypoints da próxima inspeção, se houver. Para terminar dentro da estação, encerre o plano após DOCK ou CHARGE.
 6. Salve, envie para a Cube e baixe de volta para conferir a ordem, o ID, o valor e a unidade. Confirme que o corredor está livre. Arme pelo procedimento normal e inicie a missão em **AUTO**. Para cancelar, selecione **HOLD** ou assuma em **MANUAL** pelo rádio.
 
-O fluxo típico é **AUTO → DOCK → CHARGE → UNDOCK → próximo waypoint → HOLD**. Durante os três itens, o seletor continua em AUTO. A Cube espera a confirmação da etapa antes de avançar. O Olhe5G-QGC Rover mostra **AUTO · DOCKING**, **AUTO · CHARGING** ou **AUTO · UNDOCKING** conforme as mensagens da Cube. Sem atualização por 1,2 s, a indicação de etapa desaparece. Os campos **Recarga** e **Parâmetro** mostram o critério planejado e a meta em segundos ou volts. Durante CHARGING prevalece a meta enviada pela Cube. O progresso aparece nas mensagens do veículo. Usar “Set Flight Mode” como item de missão tiraria a missão de AUTO. Os comandos de estação resolvem esse problema.
+O fluxo típico é **AUTO → DOCK → CHARGE → UNDOCK → próximo waypoint → HOLD**. Durante os três itens, o seletor continua em AUTO. A Cube espera a confirmação da etapa antes de avançar. O Olhe5G-QGC Rover mostra **AUTO · DOCKING**, **AUTO · CHARGING** ou **AUTO · UNDOCKING** conforme as mensagens da Cube. Sem atualização por 1,2 s, a indicação de etapa desaparece. Antes de carregar, **Recarga** e **Parâmetro** mostram o critério planejado e a meta em segundos ou volts. Usar “Set Flight Mode” como item de missão tiraria a missão de AUTO. Os comandos de estação resolvem esse problema.
+
+### O que aparece em Parâmetro durante CHARGING
+
+| Critério | Leitura no painel |
+| --- | --- |
+| **Tempo** | Para uma espera de 60 s, o campo mostra 60 s, 59 s e assim por diante. A contagem começa após a confirmação da estação. O zero aparece quando a Cube confirma a conclusão e permanece visível por 1,5 s mesmo que a saída comece logo em seguida. |
+| **Tensão** | O campo mostra a tensão medida da bateria 1, por exemplo 21,91 V. A meta programada continua na missão. A Cube confirma o critério depois de 5 s contínuos no limite ou acima dele. |
+
+A Cube repete a meta em `ST_TIME` ou `ST_VOLTS`. O QGC usa os informes de progresso `CHARGE` recebidos por `STATUSTEXT` a cada 10 s para atualizar a referência do relógio local. Se a Cube reiniciar a espera, a contagem se ajusta no próximo informe. Ao conectar no meio de uma carga por tempo, aguarde o primeiro informe para ver o tempo restante. O painel mostra **—** após 12,5 s sem progresso confirmado ou 2,5 s sem leitura válida de `BATTERY_STATUS` da bateria de ID 0. O painel apenas acompanha a operação. A decisão de avançar na missão é da Cube.
+
+### LiDAR na quinta coluna do painel
+
+| Indicador | Como interpretar |
+| --- | --- |
+| **FAST-LIO** | Frequência de novas poses recebidas pela Raspberry em `/lio_pi/odometry`, calculada nos últimos 3 s. A 5 Hz chega uma pose a cada 200 ms, em média. |
+| **Idade LIO** | Tempo entre a medição e o envio da telemetria pela Raspberry, em milissegundos. Exclui o percurso do Wi-Fi até o PC. |
+| **Fonte EKF** | Perfil selecionado pela Cube. **GPS** usa posição e velocidade do GPS. **GPS+LIO** combina posição GPS com velocidade do FAST-LIO. **LiDAR** usa posição horizontal, velocidade e rumo do FAST-LIO. |
+
+O serviço `painel-dock` publica `LIO_DIAG` duas vezes por segundo. **Sem LIO** indica ausência de novas poses por mais de 1,5 s ou que a primeira ainda não chegou. **Relógio** indica uma marca de tempo mais de 100 ms no futuro ou uma idade acima de 65,535 s. Confira a sincronização da Raspberry. A Cube informa `LIO_SET` separadamente. Cada fonte perde a indicação após 2,5 s sem atualização e o painel mostra **—**. A frequência também fica em branco durante o primeiro segundo de medição.
+
+Esses campos ajudam a diagnosticar a odometria. A confirmação de posição no mapa cabe ao gerenciador, e a liberação da fonte de docking exige `LIO_DOCK=1`.
+
+### Planos de exemplo
 
 | Exemplo para simulação | O que deve acontecer |
 | --- | --- |
@@ -100,7 +123,23 @@ O planejador usa `MAV_CMD_NAV_SCRIPT_TIME` (42702) com perfil reservado. P1 do c
 | CHARGE (s) | 44 | 1 a 65504 segundos inteiros |
 | CHARGE (V) | 45 | 1,00 a 100,00 volts com até duas casas decimais |
 
-A Cube anuncia a sessão por `NAMED_VALUE_INT` a 5 Hz. O componente 195 do mesmo sistema responde pelo MAVROS. A sessão tem identificador e os comandos de movimento têm sequência. Essa verificação evita aplicar pacotes de outro ciclo, mas não autentica os participantes da rede.
+A Cube anuncia a sessão por `NAMED_VALUE_INT` a 5 Hz. O componente 195 do mesmo sistema responde com o identificador da sessão e a sequência de movimento. Essa verificação evita aplicar pacotes de outro ciclo, mas não autentica os participantes da rede.
+
+### Canal dedicado da Raspberry
+
+No rover físico, `missao-dock` e `docking-xy` enviam os comandos `ST_*` por um socket Unix local para o serviço `link`. O supervisor usa a conexão existente com o MAVProxy, único processo que abre a serial USB da Cube. O MAVROS continua responsável pela telemetria, confirmação da sessão no executor, ExternalNav, serviços ROS e conexão com o QGroundControl. A lista de plugins ativos fica em [plugins_rover.yaml](../../companion/telemetria/plugins_rover.yaml). Em ambientes sem `STATION_SOCKET`, inclusive a simulação original, o envio permanece pelo MAVROS.
+
+O canal descarta mensagens com mais de 100 ms na fila local. Comandos de movimento exigem a sessão correta, armamento, modo compatível e confirmação recente da fonte de docking. Se o canal falhar, o executor não reenvia velocidades por outro caminho. A proteção de 600 ms da Cube permanece ativa.
+
+Para acompanhar no PC durante a missão, rode em outro terminal.
+
+```bash
+ssh rover@Rover-1.local 'cd ~/rover_apriltag/telemetria && docker compose logs -f --tail=20 link docking-xy missao-dock'
+```
+
+Procure **Canal estação**. Durante o envio, o supervisor informa os totais de mensagens enviadas e descartadas e os valores máximos a cada 5 s. `fila_max_ms` mede o tempo na fila local das mensagens aceitas. `intervalo_move_max_ms` mede o intervalo entre comandos de movimento encaminhados ao MAVProxy. Esses tempos não incluem a transmissão USB nem comprovam o recebimento pela Cube. Se o intervalo se aproximar de 600 ms ou houver descartes repetidos, mantenha o veículo em HOLD e examine os registros antes de repetir.
+
+### Diagnóstico
 
 | Observação | Verificação |
 | --- | --- |

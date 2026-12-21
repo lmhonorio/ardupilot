@@ -2,13 +2,18 @@ name: rover-telemetria
 services:
   link:
     image: rover-companion:mavros
+    cpu_shares: 4096
     network_mode: host
     restart: always
     environment:
+      STATION_SOCKET: /run/rover-estacao/comandos.sock
+      ROVER_SYSID: ${ROVER_SYSID:-1}
       ARDUPILOT_DEVICE: ${ARDUPILOT_DEVICE:-/dev/serial/by-id/usb-CubePilot_CubeOrange+_340027001451323039383833-if00}
     volumes:
       - /dev:/host-dev:ro
       - ./vigiar_link.py:/opt/vigiar_link.py:ro
+      - ../source/mid360/mapa_web/canal_estacao.py:/opt/canal_estacao.py:ro
+      - station-link:/run/rover-estacao
     device_cgroup_rules:
       - 'c 166:* rw'
       - 'c 188:* rw'
@@ -20,6 +25,8 @@ services:
     environment:
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-20}
     depends_on: [link]
+    volumes:
+      - ./plugins_rover.yaml:/opt/ros/jazzy/share/mavros/launch/apm_pluginlists.yaml:ro
     command: [ros2, launch, mavros, apm.launch, 'fcu_url:=udp://:14555@', 'gcs_url:=${GCS_URL:-udp-b://:14558@:14550}', 'namespace:=/']
   camera-mavlink:
     image: rover-companion:mavros
@@ -78,12 +85,14 @@ services:
     command: [python, -u, /opt/mapa/fastlio_externalnav.py]
   docking-xy:
     image: rover-companion:mavros
+    cpu_shares: 4096
     container_name: rover-docking-xy
     network_mode: host
     pid: host
     ipc: host
     restart: always
     environment:
+      STATION_SOCKET: /run/rover-estacao/comandos.sock
       MAVLINK20: '1'
       DOCK_AVOIDANCE: "${DOCK_AVOIDANCE:-1}"
       ROVER_SYSID: ${ROVER_SYSID:-1}
@@ -94,6 +103,7 @@ services:
       OPENBLAS_NUM_THREADS: '1'
       OMP_NUM_THREADS: '1'
     volumes:
+      - station-link:/run/rover-estacao:ro
       - ../source/mid360/mapa_web:/opt/mapa:ro
       - ../source/python/docking_apriltag:/opt/rover/Rover/python/docking_apriltag:ro
       - ../config:/config:ro
@@ -110,6 +120,7 @@ services:
       DOCK_AVOIDANCE: "${DOCK_AVOIDANCE:-1}"
       ROVER_SYSID: ${ROVER_SYSID:-1}
       ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-20}
+      LIO_DOMAIN_ID: ${LIO_DOMAIN_ID:-21}
       FASTDDS_BUILTIN_TRANSPORTS: UDPv4
       OPENBLAS_NUM_THREADS: '1'
     volumes:
@@ -124,6 +135,7 @@ services:
     ipc: host
     restart: always
     environment:
+      STATION_SOCKET: /run/rover-estacao/comandos.sock
       MAVLINK20: '1'
       DOCK_AVOIDANCE: "${DOCK_AVOIDANCE:-1}"
       ROVER_SYSID: ${ROVER_SYSID:-1}
@@ -132,6 +144,7 @@ services:
       OPENBLAS_NUM_THREADS: '1'
       OMP_NUM_THREADS: '1'
     volumes:
+      - station-link:/run/rover-estacao:ro
       - ../source/mid360/mapa_web:/opt/mapa:ro
       - ../source/python/docking_apriltag:/opt/rover/Rover/python/docking_apriltag:ro
       - ../config:/config:ro
@@ -153,3 +166,4 @@ services:
     command: [python, -u, /opt/mapa/perfil_auto.py]
 volumes:
   mapa-auto:
+  station-link:

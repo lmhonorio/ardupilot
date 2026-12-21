@@ -16,7 +16,7 @@ import cobertura
 
 ROOT = Path(os.environ.get('DOCKING_XY_DIR', '/data'))
 DOCK_OFFSETS_M = (3., 1.)
-TAG_STANDOFF_M = .30  # distância horizontal da origem do MID360 à parede da tag
+TAG_STANDOFF_M = .40  # distância horizontal da origem do MID360 à parede da tag
 ACTIVE = ('recebida', 'executando')
 MAX_HEADER = 128 * 1024
 MAX_BYTES = 12_000_000 + cobertura.MAX_CELLS*12 + MAX_HEADER + 1
@@ -103,6 +103,22 @@ def map_id(value):
     return int(value)
 
 
+def station_adjustment(wall):
+    """Metros no referencial da parede. A direita é a do rover entrando."""
+    right = wall.get('dock_right_m', 0.)
+    depth = wall.get('dock_standoff_m', TAG_STANDOFF_M)
+    if (not all(type(x) in (int, float) and math.isfinite(x) for x in (right, depth))
+            or depth <= 0 or abs(right) >= wall.get('width_m', 1.)/2):
+        raise ValueError('Ajuste de destino inválido para a estação')
+    return right, depth
+
+
+def calibrated_wall(measured, registered):
+    """Transfere o ajuste da estação, sem deslocar o marco do LiDAR/AprilTag."""
+    return dict(measured, **{k: registered[k] for k in ('dock_right_m', 'dock_standoff_m')
+                             if k in registered})
+
+
 def check_wall(wall):
     if not isinstance(wall, dict):
         raise ValueError('Calibre a parede do dock e salve o mapa com o ID da tag')
@@ -110,6 +126,7 @@ def check_wall(wall):
         vector = np.asarray(wall.get(key), dtype=float)
         if vector.shape != (3,) or not np.isfinite(vector).all():
             raise ValueError('Parede de referência inválida')
+    station_adjustment(wall)
     across, up = np.array(wall['across']), np.array(wall['up'])
     if (abs(np.linalg.norm(across)-1) > .02 or up[2] < .95 or
             abs(np.dot(across, up)) > .05 or
@@ -172,7 +189,9 @@ def docking_points(goal, wall):
     if not math.isfinite(length) or length < .01:
         raise ValueError('Eixo da estação inválido')
     outward = np.array([b, -a]) / length
-    depth = TAG_STANDOFF_M if goal is None else float((np.asarray(goal)-center) @ outward)
+    right, standoff = station_adjustment(wall)
+    center = center + right * np.array([a, b]) / length
+    depth = standoff if goal is None else float((np.asarray(goal)-center) @ outward)
     if not math.isfinite(depth) or depth <= 0:
         raise ValueError('Destino incompatível com o eixo externo da estação')
     return [(center + outward*(depth+offset)).tolist() for offset in (*DOCK_OFFSETS_M, 0.)]
@@ -323,9 +342,10 @@ def prepared_reference(request):
     charge = saved.get('charging_point')
     xy = ((np.asarray(charge['xy'])-wall['center'][:2]) @ rotation[:2,:2] + center
           if charge else None)
+    observed = calibrated_wall(observed, wall)
     approach = docking_points(xy, observed)
     goal = approach[-1]
-    meta = dict(request, kind='docking', goal=goal, wall_center=observed['center'],
+    meta = dict(request, kind='docking', goal=goal, wall=observed, wall_center=observed['center'],
                 floor_runs=cobertura.reframe(saved.get("floor_runs", []), wall["center"],rotation,center),
                 approach_points=approach,
                 home_gps=(saved.get('charging_point') or {}).get('gps'),

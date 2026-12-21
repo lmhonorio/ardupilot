@@ -33,6 +33,11 @@ class StationLink:
         self.codec = mavutil.mavlink.MAVLink(None, self.sysid, mavutil.mavlink.MAV_COMP_ID_PATHPLANNER)
         self.tx = threading.Lock()
         self.latest = None
+        self.direct = None
+        if os.getenv('STATION_SOCKET'):
+            from canal_estacao import StationSender
+            self.direct = StationSender(os.environ['STATION_SOCKET'])
+            node.context.on_shutdown(self.direct.close)
         self.pub = node.create_publisher(Mavlink, f'/uas{self.sysid}/mavlink_sink', qos)
         node.create_subscription(Mavlink, f'/uas{self.sysid}/mavlink_source', self.receive, qos)
 
@@ -54,6 +59,14 @@ class StationLink:
 
     def send(self, token, action, value=0):
         with self.tx:
+            if self.direct:
+                try:
+                    self.direct.send(token, action, value)
+                except OSError as exc:
+                    self.node.get_logger().error(f'Canal da estação indisponível: {exc}', throttle_duration_sec=2.)
+                    if action in ('ST_MOVE', 'ST_GO', 'ST_STOP'):
+                        raise ValueError('Falha no canal direto da estação') from exc
+                return
             msg = self.codec.named_value_int_encode(token, action.encode('ascii'), value)
             msg.pack(self.codec)
             self.codec.seq = (self.codec.seq + 1) % 256
@@ -73,11 +86,43 @@ class StationManager(StationLink):
     def waiting(self):
         req = self.request()
         if req and self.locating == req[0]:
-            self.send(req[0], 'ST_WAIT')
+            self.send(req[0], 'ST_KEEP' if req[1] == 'ST_HELD' else 'ST_WAIT')
+
+    def locate_entry(self, monitor, req):
+        """Only the owner of ST_DOCK may extend localization under the Cube brake."""
+        from missao_tag import nearest_order
+        token, _, value = req
+        expected = req
+
+        def retry(reason):
+            nonlocal expected
+            if expected == req:
+                # Sequence zero precedes the executor's first command (one).
+                end = time.monotonic()+1.2
+                while self.request() == req and time.monotonic() < end:
+                    self.send(token, 'ST_STOP', encode_velocity(0))
+                    time.sleep(.08)
+                expected = (token, 'ST_HELD', value)
+            if self.request() != expected:
+                raise ValueError('Sem confirmação da frenagem para relocalizar')
+            self.node.get_logger().warning(f'DOCK {token} freado. Repetindo localização: {reason}')
+
+        self.locating = token
+        try:
+            meta, points = nearest_order(monitor, lambda: self.request() == expected,
+                                         select_tag=None if value == -1 else value, on_timeout=retry)
+            if self.request() != expected:
+                raise ValueError('A Cube cancelou a entrada')
+            if expected != req:
+                meta['station_preheld'] = True
+            meta['station_token'] = token
+            return meta, points
+        finally:
+            self.locating = None
 
     def poll(self, monitor, refs):
         import ordem_xy as orders
-        from missao_tag import nearest_order, submit_nearest
+        from missao_tag import submit_nearest
         req = self.request()
         if not req:
             return False
@@ -108,15 +153,7 @@ class StationManager(StationLink):
             if op == 'ST_DOCK':
                 if refs:
                     raise ValueError('Rover já está na estação. Use UNDOCK.')
-                self.locating = token
-                try:
-                    meta, points = nearest_order(monitor, lambda: self.request() == req,
-                                                 select_tag=None if value == -1 else value)
-                finally:
-                    self.locating = None
-                if self.request() != req:
-                    raise ValueError('A Cube cancelou a entrada')
-                meta['station_token'] = token
+                meta, points = self.locate_entry(monitor, req)
                 self.job = submit_nearest(meta, points)['id']
             elif not refs and self.station is None:
                 self.send(token, 'ST_WAIT')
@@ -193,6 +230,7 @@ class StationControl(StationLink):
         req = self.request()
         if (not req or req[0] != self.token or req[1] not in (self.action, 'ST_HELD') or
                 state is None or not state.connected or not state.armed or state.system_status >= 5 or
+                getattr(state, 'mode', None) in ('HOLD', 'MANUAL', 'STEERING', 'GUIDED') or
                 not -.05 <= time.time()-stamp(state) < 2.5):
             raise ValueError('Sessão de estação encerrada ou telemetria inválida')
         if self.held() != (self.phase == 'hold_do_executor'):

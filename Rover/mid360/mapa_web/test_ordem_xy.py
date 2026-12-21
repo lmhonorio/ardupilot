@@ -190,7 +190,7 @@ class OrdemXY(unittest.TestCase):
             self.assertEqual(ordem_xy.status()['state'], 'livre')
             reply = ordem_xy.activate_saved(live)
             command, cloud = ordem_xy.decode((Path(folder)/(reply['id']+'.xy')).read_bytes())
-            np.testing.assert_allclose(command['goal'], [4,6.7])
+            np.testing.assert_allclose(command['goal'], [4,6.6])
             np.testing.assert_allclose(cloud, np.c_[4-self.map[:,1],5+self.map[:,0],1+self.map[:,2]], atol=1e-6)
             self.assertEqual(command['reference_sha256'], digest)
             prior_wall, prior_cloud = ordem_xy.previous_dock_geometry(0, digest)
@@ -200,7 +200,7 @@ class OrdemXY(unittest.TestCase):
             self.assertIsNone(ordem_xy.previous_dock_geometry(0, '0'*64))
             with self.assertRaisesRegex(ValueError, 'mudou'):
                 ordem_xy.prepared_reference(dict(live, reference_sha256='0'*64))
-            np.testing.assert_allclose(command['approach_points'], [[4,3.7],[4,5.7],[4,6.7]])
+            np.testing.assert_allclose(command['approach_points'], [[4,3.6],[4,5.6],[4,6.6]])
 
             # A saved charging point follows the same rigid transform as the cloud.
             for gps in [dict(source='unavailable', latitude=None, longitude=None),
@@ -222,7 +222,7 @@ class OrdemXY(unittest.TestCase):
         center = np.array([5., 3.])
         outward, across = np.array([.8,-.6]), np.array([.6,.8])
         wall = dict(center=[*center, .4], across=[*across,0.])
-        for source, depth in [('apriltag', .3), ('manual', .37)]:
+        for source, depth in [('apriltag', .4), ('manual', .37)]:
             old = (center + .37*outward - .10*across).tolist()
             meta = ordem_xy.station_geometry(dict(charging_point=dict(source=source, xy=old), wall=wall))
             for point, offset in zip(meta['approach_points'], [3.,1.,0.]):
@@ -234,11 +234,38 @@ class OrdemXY(unittest.TestCase):
             np.testing.assert_allclose(reverse.points[-1], center+(depth+4.)*outward)
         np.testing.assert_allclose(Percurso(old, None).arrival.goal, old)
 
+    def test_ajuste_da_estacao_gira_com_o_mapa_sem_deslocar_parede(self):
+        from localizacao_xy import Percurso, SaidaDock
+        wall = dict(center=[2.,0.,.4], across=[0.,-1.,0.], up=[0.,0.,1.],
+                    width_m=1., height_m=.8, dock_right_m=.03, dock_standoff_m=.37)
+        meta = dict(self.meta, kind='mapa', map_id=0, stable_seconds=10, wall=wall,
+                    charging_point=dict(source='apriltag', xy=[1.6,0.]))
+        saved = ordem_xy.station_geometry(meta)
+        np.testing.assert_allclose(saved['goal'], [1.63, -.03])
+        self.assertEqual(ordem_xy.station_geometry(saved), saved)
+        data = ordem_xy.encode(saved, self.map)
+        with tempfile.TemporaryDirectory() as folder, patch.object(ordem_xy, 'ROOT', Path(folder)):
+            ordem_xy.store_map(data, hashlib.sha256(data).hexdigest())
+            measured = dict(center=[4.,7.,1.4], across=[1.,0.,0.], up=[0.,0.,1.],
+                            width_m=1., height_m=.8)
+            request = dict(self.meta, map_id=0, tag_id=0, wall=measured, pose=[4,5,1,math.pi/2])
+            cmd, cloud = ordem_xy.prepared_reference(request)
+            self.assertEqual(cmd['wall']['center'], measured['center'])
+            np.testing.assert_allclose(cloud, np.c_[4-self.map[:,1],5+self.map[:,0],1+self.map[:,2]], atol=1e-6)
+            entry = Percurso(cmd['goal'],cmd['wall'])
+            np.testing.assert_allclose(entry.points, [[4.03,3.63],[4.03,5.63],[4.03,6.63]])
+            np.testing.assert_allclose(entry.points, cmd['approach_points'])
+            np.testing.assert_allclose(entry.arrival.axis, [0.,1.], atol=1e-12)
+            np.testing.assert_allclose(SaidaDock(cmd['goal'],cmd['wall']).charge,cmd['goal'])
+        for invalid in (dict(dock_right_m=.5),dict(dock_standoff_m=-.01),dict(dock_right_m=math.nan)):
+            with self.assertRaises(ValueError):
+                ordem_xy.check_wall(dict(wall, **invalid))
+
     def test_atualizar_destino_da_tag_e_idempotente(self):
         wall = dict(center=[2.,0.,.4], across=[0.,-1.,0.])
         charge = dict(source='apriltag', xy=[1.5,0.], gps=dict(latitude=-22., longitude=-43.))
         current = ordem_xy.station_geometry(dict(wall=wall, goal=charge['xy'], charging_point=charge))
-        np.testing.assert_allclose(current['goal'], [1.7,0.])
+        np.testing.assert_allclose(current['goal'], [1.6,0.])
         self.assertIsNone(current['charging_point']['gps']['latitude'])
         self.assertEqual(ordem_xy.station_geometry(current),current)
 

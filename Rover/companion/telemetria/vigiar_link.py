@@ -2,13 +2,15 @@
 import os
 from pathlib import Path
 import signal
+import select
 import socket
 import stat
 import subprocess
 from threading import Event
 import time
 
-from pymavlink import mavutil
+from contextlib import nullcontext
+from pymavlink.dialects.v20 import ardupilotmega as mav
 
 
 def identidade(porta):
@@ -23,11 +25,16 @@ def identidade(porta):
 
 def acompanhar(porta, dispositivo, encerrar):
     # Uma saída exclusiva evita disputar a porta do MAVROS ou do gerenciador.
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as leitura:
+    path = os.getenv('STATION_SOCKET')
+    if path:
+        from canal_estacao import FRAME, StationRelay, listen
+        relay = StationRelay(int(os.getenv('ROVER_SYSID', '1')))
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as leitura, \
+            (listen(path) if path else nullcontext()) as station:
         leitura.bind(('127.0.0.1', 0))
         leitura.settimeout(0.5)
         monitor = 'udp:127.0.0.1:%d' % leitura.getsockname()[1]
-        parser = mavutil.mavlink.MAVLink(None)
+        parser = mav.MAVLink(None)
         parser.robust_parsing = True
         processo = subprocess.Popen([
             'mavproxy.py', '--master', str(porta), '--baudrate', '115200',
@@ -45,14 +52,22 @@ def acompanhar(porta, dispositivo, encerrar):
                     return 'USB removido ou reenumerado'
                 if time.monotonic() >= prazo:
                     return 'HEARTBEAT da APM ausente'
-                try:
-                    dados = leitura.recv(65535)
-                except socket.timeout:
+                ready, _, _ = select.select([leitura, station] if station else [leitura], [], [], .5)
+                if station in ready:
+                    # Never block USB supervision on a writer or retry a late command.
+                    try:
+                        relay.forward(station.recv(FRAME.size+1), leitura)
+                    except OSError as exc:
+                        print(f'Falha de transporte da estação: {exc}', flush=True)
+                if leitura not in ready:
                     continue
+                dados, peer = leitura.recvfrom(65535)
                 for msg in parser.parse_buffer(dados) or ():
+                    if station:
+                        relay.observe(msg, peer)
                     if (msg.get_type() == 'HEARTBEAT'
-                            and msg.get_srcComponent() == mavutil.mavlink.MAV_COMP_ID_AUTOPILOT1
-                            and msg.autopilot != mavutil.mavlink.MAV_AUTOPILOT_INVALID):
+                            and msg.get_srcComponent() == mav.MAV_COMP_ID_AUTOPILOT1
+                            and msg.autopilot != mav.MAV_AUTOPILOT_INVALID):
                         prazo = time.monotonic() + 10
                         if not conectado:
                             print(f'HEARTBEAT confirmado da APM sysid={msg.get_srcSystem()}')

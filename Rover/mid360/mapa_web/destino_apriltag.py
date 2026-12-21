@@ -11,7 +11,7 @@ from docking_apriltag.camera import MjpegCamera
 from docking_apriltag.config import load
 from docking_apriltag.destino import centro_no_plano
 from docking_apriltag.detector import Detector
-from ordem_xy import TAG_STANDOFF_M
+from ordem_xy import calibrated_wall, station_adjustment
 from parede_dock import calibrar_parede, confirmar_parede_cadastrada, face_overlay, parede_por_registro
 
 
@@ -232,10 +232,10 @@ def localizar(path, live, nav, collection, url=None, *, allow_preview=False, rec
                         raise ValueError('A parede mudou de posição; calibre novamente o fundo do dock.')
                     wall = saved
                 else:
-                    wall = measured
+                    wall = calibrated_wall(measured, reference or {})
                 overlay = face_overlay(wall, mapped, raw, outline, side)
                 tag_info = dict(id=tag, video=source, center=wall['center'], stamp=scan[0],
-                                rover_pose=scan[2], standoff_m=TAG_STANDOFF_M, calibrated=calibrated,
+                                rover_pose=scan[2], standoff_m=station_adjustment(wall)[1], calibrated=calibrated,
                                 verified=depth=='MID360' and math.dist(center,wall['center'])<=.10)
                 return tag_info, overlay
             previous = tag, scan[0], center, depth

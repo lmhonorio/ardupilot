@@ -80,7 +80,7 @@ class MissionFeed:
         return self.plan if now-self.received < 5 else None
 
 
-def nearest_order(monitor, still_active, *, required_tag=None, select_tag=None):
+def nearest_order(monitor, still_active, *, required_tag=None, select_tag=None, on_timeout=None):
     from common.ros_cloud import cloud_xyz
     import cobertura
     from mapa_salvo import SavedReference
@@ -108,7 +108,20 @@ def nearest_order(monitor, still_active, *, required_tag=None, select_tag=None):
     visual_reason = ''
     history = deque(maxlen=100)
     with ExitStack() as resources:
-        while time.monotonic() < deadline and still_active():
+        while still_active():
+            if time.monotonic() >= deadline:
+                if on_timeout is None:
+                    break
+                on_timeout(reason)
+                # Preserve the same map, station selection and active session.
+                # Discard stale image priors and accumulated scans after a loss.
+                reference = SavedReference(cloud, dict(docking=saved, pose=saved['pose'],
+                                           exclusion=saved['exclusion']), live)
+                history.clear()
+                lost = True
+                visual_reason = ''
+                deadline = time.monotonic()+20
+                continue
             sample = monitor.latest
             if sample is None:
                 time.sleep(.04)

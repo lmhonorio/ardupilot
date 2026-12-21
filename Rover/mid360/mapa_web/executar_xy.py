@@ -194,9 +194,10 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
         def recover(cause):
             nonlocal previous_raw, previous_stamp, last_position, last_good, last_progress
             nonlocal motion, matches, v, w, hold_since, hold_start_monotonic, terminal_result, awaiting_lidar_since, first_failure
-            nonlocal best_angle, best_distance, best_lateral, resumes, approach
+            nonlocal best_angle, best_distance, best_lateral, resumes, approach, waiting_for_source
             anchor = last_position if last_position is not None else initial_pose
             interrupted_leg = approach.index
+            choose_start = approach.choose_start
             passage_error = approach.p1_error
             def authorize():
                 with ctl.lock:
@@ -218,9 +219,23 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
             print(f'Docking em recuperação: {cause}', flush=True)
             if hold_since is None:
                 ctl.hold_for_recovery()
+            braked_at = time.monotonic()
+            waiting_for_source = None
+
+            def ready(ts):
+                # The last AUX 307 request expires after 3 s. Let the Cube leave
+                # a lost external-only source before requesting it again.
+                now = time.monotonic()
+                if now-braked_at >= 4. and source.ready():
+                    return True
+                update(realign_token=native, realign_at=now, realign_scan=ts,
+                       externalnav_ready=False, stage='confirmando ExternalNav com freio ativo')
+                return False
+
             while True:
-                ts, raw, pose, residual, source, arrived = wait_fix(
-                    ctl, meta, registration, lambda:latest, anchor, authorize, update, dock_needs_hold)
+                ts, raw, pose, residual, fix_source, arrived = wait_fix(
+                    ctl, meta, registration, lambda:latest, anchor, authorize, update, dock_needs_hold,
+                    ready=ready if native and docking else None)
                 if not authorize() and not arrived:
                     update(message='Aguardando confirmação do item de missão')
                     continue
@@ -234,7 +249,7 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                                   heading_error_deg=degrees, dock_cost=dock_cost(distance,degrees),
                                   motion_filter_active=False, model_weight=0., model_innovation_m=None,
                                   speed_command_m_s=0., yaw_rate_command_rad_s=0., recovering=False,
-                                  leg_index=len(approach.points)-1, recovery_source=source)
+                                  leg_index=len(approach.points)-1, recovery_source=fix_source)
                     if telemetry:
                         telemetry.measure(result)
                     # The Cube is already in our HOLD. Use the same passive
@@ -246,20 +261,21 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                     update(**dict(result, checking_final_hold=True, hold_confirmed=True,
                                   stage='medindo parada em HOLD', message='HOLD confirmado pela Cube. Medindo a posição final.'))
                     return None
-                resumes += 1
-                update(resume_count=resumes, recovery_source=source, message='Posição confirmada. Retomando GUIDED.')
                 if not authorize():
-                    resumes -= 1
-                    update(resume_count=resumes)
                     continue
+                if native and docking:
+                    if not -.1 <= time.time()-ts < .55 or not source.ready():
+                        continue
+                    update(realign_token=None, externalnav_ready=True)
                 ctl.request_guided(expected_mode='HOLD')
+                resumes += 1
                 previous_raw, previous_stamp, last_position = raw, ts, pose
                 # Discard speed, pivot and arrival histories from before braking.
                 approach = Percurso(meta['goal'], meta.get('wall') if meta.get('wall_center') is not None else None,
                                     p2_calibration=calibration, require_p1=docking)
                 if access is not None:
                     access.reset()
-                approach.choose_start = False  # Retome a fase já iniciada, inclusive durante um contorno.
+                approach.choose_start = choose_start
                 approach.index = interrupted_leg
                 approach.p1_error = passage_error
                 measured_arrival.reset()
@@ -269,7 +285,8 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                 best_angle = best_distance = best_lateral = math.inf
                 matches = 0
                 v = w = 0.
-                update(recovering=False, checking_final_hold=False, stage=approach.stage, message='Docking retomado por '+source)
+                update(recovering=False, checking_final_hold=False, stage=approach.stage,
+                       resume_count=resumes, recovery_source=fix_source, message='Docking retomado por '+fix_source)
                 return None
 
         while (docking and not passive) or time.monotonic() - started < 600:
@@ -278,6 +295,8 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
             now = time.monotonic()
             if waiting_for_source is not None and now-waiting_for_source > 7. and ctl.phase == 'controle':
                 ctl.velocity(0., 0.)
+                if not docking:
+                    raise ValueError('Cube sem confirmação de ExternalNav para a saída')
                 waiting_for_source = None
                 completed = recover('Cube sem confirmação de ExternalNav para docking')
                 if completed: return completed
@@ -304,6 +323,12 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
             elif ctl is not None:
                 if now-started < 4 and (ctl.state is None or not ctl.pub.get_subscription_count() or (native and not ctl.request())):
                     time.sleep(.03)
+                    continue
+                if native and docking and ctl.phase == 'preparo' and meta.get('station_preheld'):
+                    if not ctl.held():
+                        raise ValueError('Frenagem inicial da estação não confirmada')
+                    ctl.phase = 'hold_do_executor'
+                    recover('Mapa recuperado após espera inicial. Revalidando a posição e a fonte')
                     continue
                 with ctl.lock:
                     ctl.check()

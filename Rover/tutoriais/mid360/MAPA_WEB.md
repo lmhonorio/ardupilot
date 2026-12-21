@@ -127,9 +127,15 @@ cat ~/rover_apriltag/docking-xy/status.json
 
 O registro usa a origem atual do FAST-LIO como estimativa inicial e requer sobreposição com o mapa enviado. O botão atua sobre a coleta ao vivo. O envio não carrega um mapa antigo dentro do estimador. A visualização de mapas arquivados continua disponível no seletor **Visualizar**.
 
+### Ajuste do ponto de recarga
+
+O cadastro da parede pode incluir `dock_standoff_m`, distância perpendicular do MID360 à parede, e `dock_right_m`, deslocamento para a direita de quem entra na estação. Ambos são em metros. Sem esses campos, a referência do AprilTag fica a 0,40 m da parede e no eixo central. O ajuste desloca P2, P1 e o destino em conjunto, mantendo os três pontos alinhados. A posição medida da parede, a tag e a nuvem permanecem no mesmo lugar.
+
+Em 21/12/2026, o destino da estação 0 foi ajustado em 3 cm à direita e 3 cm à frente no rumo do rover estacionado. Isso corresponde a aproximadamente 37 cm da parede. O arquivo do mapa armazena o resultado no referencial da estação. Carregar o mapa novamente não soma o deslocamento outra vez.
+
 ### Cadastrar várias estações e acionar o docking mais próximo
 
-1. Em **Ao vivo**, use **Escolher destino** para marcar o X,Y da recarga. Para cadastrar também o eixo de entrada, pode usar **Calibrar parede do dock** com a câmera no PC e a parede visível ao MID360. A calibração projeta o destino a 30 cm da parede.
+1. Em **Ao vivo**, use **Escolher destino** para marcar o X,Y da recarga. Para cadastrar também o eixo de entrada, pode usar **Calibrar parede do dock** com a câmera no PC e a parede visível ao MID360. Por padrão, a calibração projeta o destino a 40 cm da parede.
 2. Clique em **Salvar mapa por ID**. Informe primeiro o **ID do mapa** e depois o **ID do AprilTag da estação**. Por exemplo, salve as estações 7 e 12 em duas operações com o mesmo mapa 40. Repetir um ID de estação atualiza seu destino. Para acrescentar outra estação a um mapa de uma coleta anterior, carregue a revisão mais recente, aguarde a localização, use **Usar como ao vivo** e salve a nova estação.
 3. Os destinos ficam no JSON da revisão local em `docking.stations` e no arquivo do mesmo mapa na Raspberry (`~/rover_apriltag/docking-xy/mapas/40.xy` no exemplo). O cadastro antigo de uma única estação continua disponível com seu ID original.
 4. No mapScan, com a Cube armada em **GUIDED**, clique em **Docking mais próximo**. A Raspberry registra varreduras recentes do FAST-LIO no mapa ativo e compara as distâncias em X,Y aos pontos de recarga. Em empate exato escolhe o menor ID. Com parede cadastrada, a manobra usa o eixo, P2 e P1. Um destino marcado somente em X,Y permite aproximação direta e parada em HOLD. Para a saída automática alinhada em ré, cadastre a parede da estação.
@@ -138,7 +144,21 @@ O registro usa a origem atual do FAST-LIO como estimativa inicial e requer sobre
 
 Durante a entrega ao docking, o Lua da Cube bloqueia a troca automática para **STEERING**. A Cube permanece em **AUTO** enquanto a Raspberry confirma a localização e solicita **GUIDED**. Iniciar a missão em HOME ou retomar AUTO em outro índice também exige observar um novo trecho antes de permitir o alinhamento de rumo de um waypoint comum.
 
-### Recuperação da entrada em HOLD
+### Recuperação automática do item DOCK em AUTO
+
+A Raspberry supervisiona a entrada mesmo com o PC desligado. Se o FAST-LIO não localizar o rover em 20 s, o gerenciador pede a frenagem interna da estação (`ST_STOP`). A Cube permanece em AUTO e confirma o bloqueio com `ST_HELD`. A cada 20 s sem localização, o gerenciador descarta as hipóteses antigas e repete a busca no mesmo mapa. Uma troca de mapa durante a busca invalida a ordem.
+
+Se a Cube perder a confirmação da ExternalNav, o executor zera o comando e pede a frenagem interna após 7 s sem confirmação. Para retomar o trecho, exige novas varreduras estáveis no mapa por pelo menos 1 s e a confirmação `LIO_DOCK=1` da Cube. Se a ponte também perdeu a referência, o [monitor](../../mid360/mapa_web/monitor_docking.py) só permite refazer o alinhamento armado na mesma sessão AUTO de entrada, com freio confirmado, perfil independente da ExternalNav (`LIO_SET=1`), posição local recente e pelo menos 2 s de repouso medido. A retomada preserva a etapa de aproximação e a passagem por P1.
+
+**O rover pode voltar a andar sozinho enquanto permanecer em AUTO.** Para interromper, selecione HOLD ou MANUAL pelo rádio. Desarmar também encerra a sessão. A Cube limita a manobra a 10 minutos contados desde o início do item e interrompe a sessão se perder a comunicação com o executor. Depois de uma interrupção, confira o corredor e a localização antes de iniciar outra missão.
+
+Para acompanhar sem enviar comandos, abra um terminal no PC.
+
+```bash
+ssh rover@Rover-1.local 'cd ~/rover_apriltag/telemetria && docker compose logs -f --tail=30 missao-dock docking-xy externalnav'
+```
+
+### Recuperação da entrada em HOLD pelo fluxo GUIDED
 
 Ao usar **Docking mais próximo** ou o item **Guided enable** da missão, a própria Raspberry supervisiona a entrada. Se a pose deixar de ser confiável, o executor zera avanço e giro. Após 3 segundos sem uma posição válida durante a aproximação, solicita HOLD e mantém a mesma ordem aberta. No mapScan, acompanhe a etapa **recuperando localização em HOLD**. A mensagem mostra o que o monitor aguarda.
 
@@ -232,7 +252,7 @@ Durante a entrada, o alvo de direção fica de 12 a 25 cm à frente da projeçã
 
 O seguidor reduz gradualmente a correção lateral quando faltam de 65 a 20 cm para o destino. Nos **20 cm finais**, o comando de giro usa o rumo do eixo. Isso reduz as guinadas que surgiam quando poucos milímetros de erro lateral mudavam muito a direção para o ponto final. A distância continua determinando a frenagem. Para repetir o ensaio numérico de 240 entradas, execute no PC, a partir de `~/ardupilot/Rover`, `python3 mid360/mapa_web/ensaio_alinhamento.py`. O ensaio usa poses simuladas e não se conecta ao rover.
 
-Com o desvio habilitado, o acesso estima a inclinação do piso com os retornos baixos distribuídos ao redor do MID360. Na região próxima encoberta pela montagem, o piso cadastrado conta quando há leituras recentes de chão adjacente. Retornos acima ou abaixo do plano podem bloquear o acesso. No eixo final, a cobertura é verificada pela distância entre o segmento percorrido e as células desconhecidas, considerando o raio do rover. Um retorno do mapa dentro desse raio também impede completar o eixo. A prévia e a entrada no dock usam um raio mínimo de **5 cm para obstáculos** e de **20 cm para a cobertura do piso**, no plano horizontal e centrado no MID360. Se a máscara da estrutura cadastrada no mapa tiver raio maior, prevalece a máscara. A saída e o deslocamento direto continuam com o mínimo de 30 cm. O destino de recarga permanece a 30 cm da parede. Antes de operar, confira se o raio efetivo cobre a estrutura física do rover. A grade acrescenta margem ao verificar o piso e os obstáculos. A prévia informa o raio de proteção efetivo. O círculo da coleta ao vivo indica o raio configurado para o mapeamento. Cinco varreduras distintas com raios que atravessam a posição de um retorno antigo perto de P2 podem liberar essa posição para a manobra atual. Um obstáculo à frente que oculte o local impede essa liberação. O mapScan mostra o trajeto planejado na coleta correspondente. O QGroundControl continua usando o mesmo comando de docking.
+Com o desvio habilitado, o acesso estima a inclinação do piso com os retornos baixos distribuídos ao redor do MID360. Na região próxima encoberta pela montagem, o piso cadastrado conta quando há leituras recentes de chão adjacente. Retornos acima ou abaixo do plano podem bloquear o acesso. No eixo final, a cobertura é verificada pela distância entre o segmento percorrido e as células desconhecidas, considerando o raio do rover. Um retorno do mapa dentro desse raio também impede completar o eixo. A prévia e a entrada no dock usam um raio mínimo de **5 cm para obstáculos** e de **20 cm para a cobertura do piso**, no plano horizontal e centrado no MID360. Se a máscara da estrutura cadastrada no mapa tiver raio maior, prevalece a máscara. A saída e o deslocamento direto continuam com o mínimo de 30 cm. A distância padrão de recarga é de 40 cm da parede e pode ter ajuste por estação. Antes de operar, confira se o raio efetivo cobre a estrutura física do rover. A grade acrescenta margem ao verificar o piso e os obstáculos. A prévia informa o raio de proteção efetivo. O círculo da coleta ao vivo indica o raio configurado para o mapeamento. Cinco varreduras distintas com raios que atravessam a posição de um retorno antigo perto de P2 podem liberar essa posição para a manobra atual. Um obstáculo à frente que oculte o local impede essa liberação. O mapScan mostra o trajeto planejado na coleta correspondente. O QGroundControl continua usando o mesmo comando de docking.
 
 ### Medir a zona morta do giro em P2
 
@@ -269,7 +289,7 @@ Ao abrir o mapa ativo, a Raspberry transforma a parede e o destino para a sessã
 
 1. **Interceptar o eixo.** A Raspberry procura a entrada direta livre mais próxima no segmento anterior a P1. Se houver obstáculo, usa os pontos de passagem do planejador. Ao chegar a P2 ou à retomada escolhida, alinha o rumo à estação. Se já começa dentro do corredor entre P2 e P1, pode iniciar a interceptação diretamente. O mapScan mostra o alvo de direção no eixo.
 2. **Passar por P1.** O FAST-LIO mede o cruzamento no sentido de entrada. A Raspberry interpola entre duas posições consecutivas e registra o erro lateral em `p1_error_cm`. Com erro de até 5 cm, libera o trecho final. A confirmação aparece em `p1_confirmed` e no mapScan. A velocidade máxima alinhada é 12 cm/s, sujeita à folga, ao erro de direção e à frenagem perto do destino.
-3. **Parada.** O destino fica a 30 cm da parede, medidos pelo centro do MID360. A Raspberry limita a velocidade pela distância disponível, reservando 6 mm antes do plano do destino, 0,85 s de atraso e desaceleração de 0,20 m/s². Solicita HOLD ao entrar no raio de 1,9 cm, ao atingir a margem do plano ou quando o avanço praticamente cessa já dentro de 5 cm. Só registra sucesso após pelo menos 1 s de medições estáveis em HOLD, todas dentro de **5 cm em X,Y no mapa**. Se o rover ficar em repouso fora do raio e ainda houver espaço à frente, a Raspberry revalida a pose e pode fazer uma nova aproximação. Se o plano já foi atingido, se a segunda tentativa falhar ou se o LiDAR não confirmar o repouso em até 8 s após HOLD, a ordem é interrompida. O erro físico também depende da precisão do registro do LiDAR no mapa.
+3. **Parada.** O destino padrão fica a 40 cm da parede, medidos pelo centro do MID360. O ajuste da estação prevalece sobre esse valor. A Raspberry limita a velocidade pela distância disponível, reservando 6 mm antes do plano do destino, 0,85 s de atraso e desaceleração de 0,20 m/s². Solicita HOLD ao entrar no raio de 1,9 cm, ao atingir a margem do plano ou quando o avanço praticamente cessa já dentro de 5 cm. Só registra sucesso após pelo menos 1 s de medições estáveis em HOLD, todas dentro de **5 cm em X,Y no mapa**. Se o rover ficar em repouso fora do raio e ainda houver espaço à frente, a Raspberry revalida a pose e pode fazer uma nova aproximação. Se o plano já foi atingido, se a segunda tentativa falhar ou se o LiDAR não confirmar o repouso em até 8 s após HOLD, a ordem é interrompida. O erro físico também depende da precisão do registro do LiDAR no mapa.
 
 ### ExternalNav na Cube e prioridade do GPS
 

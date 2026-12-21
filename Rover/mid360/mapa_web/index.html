@@ -152,11 +152,15 @@ function frame(){
  for(let i=0;i<pts.length;i+=3)for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],pts[i+k]);hi[k]=Math.max(hi[k],pts[i+k])}
  [cx,cy,cz]=lo.map((v,k)=>(v+hi[k])/2);range=Math.max(1,...hi.map((v,k)=>v-lo[k]));minZ=lo[2];maxZ=hi[2];dx=dy=0;zoom=1;draw()
 }
+function dockAxisBase(wall){
+ const [x,y]=wall.center,[a,b]=wall.across,r=(wall.dock_right_m||0)/(Math.hypot(a,b)||1);
+ return [x+r*a,y+r*b];
+}
 function dockApproach(){
  if(approachPoints)return approachPoints;
  const dest=goal||tagOverlay?.destination;
  if(!dest||!dockWall)return null;
- const [x,y]=dockWall.center,[a,b]=dockWall.across,n=Math.hypot(a,b);
+ const [x,y]=dockAxisBase(dockWall),[a,b]=dockWall.across,n=Math.hypot(a,b);
  if(!n)return null;
  const nx=b/n,ny=-a/n,dx=dest[0]-x,dy=dest[1]-y;
  const depth=dx*nx+dy*ny;
@@ -279,7 +283,7 @@ function draw(){
    const z=tagOverlay?.destination?.[2]??pose?.[2]??cz;
    const path=approach.map(p=>[p[0],p[1],z]);
    if(dockWall){
-     const base=[dockWall.center[0],dockWall.center[1],z];
+     const base=[...dockAxisBase(dockWall),z];
      ctx.setLineDash([7,5]);line([base,exitRoute?path[0]:path[2]],ink.dock);ctx.setLineDash([]);
    }
    const [ax,ay]=project(path[0].map((v,i)=>(v+path[1][i])/2));

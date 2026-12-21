@@ -111,7 +111,7 @@ def match_station(registration, points, raw, exclusion, anchor, visual_seed=None
                 raise
 
 
-def wait_fix(ctl, meta, registration, latest, anchor, authorized, update, arrival):
+def wait_fix(ctl, meta, registration, latest, anchor, authorized, update, arrival, ready=None):
     from common.ros_cloud import cloud_xyz
     flip = np.array([1, meta['sign'], meta['sign']], dtype=np.float32)
     stable = StableFix()
@@ -135,13 +135,18 @@ def wait_fix(ctl, meta, registration, latest, anchor, authorized, update, arriva
                         registration.correction = before
                         raise ValueError('Registro atrasado durante a recuperação')
                     at_end = arrival(pose)
-                    if at_end or stable.observe(ts, raw, pose):
-                        authorized()
-                        return ts, raw, pose, residual, source, at_end
+                    confirmed = at_end or stable.observe(ts, raw, pose)
                     reason = f'Confirmando repouso e posição por {source}'
                 except ValueError as exc:
                     reason = str(exc)
                     stable.samples.clear()
+                else:
+                    # Cancellation and control errors are not registration failures.
+                    if confirmed:
+                        authorized()
+                        if at_end or ready is None or ready(ts):
+                            return ts, raw, pose, residual, source, at_end
+                        reason = 'Mapa confirmado. Aguardando ExternalNav com a estação freada'
             elif time.time()-previous > .55:
                 stable.samples.clear()
                 reason = 'Aguardando varredura recente'

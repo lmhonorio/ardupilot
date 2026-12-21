@@ -35,8 +35,10 @@ def direct_path(entry, pose, wall, radius):
         rear = np.asarray(wall['center'][:2])
         half = wall.get('width_m', 1.)/2 + radius
         low, high = 0., 1.
+        cross = np.array([-axis[1],axis[0]])
+        lateral = (rear-p1) @ cross  # o eixo de carga pode ser excêntrico
         for direction, bounds in ((axis, (-radius, (rear-p1)@axis + radius)),
-                                  (np.array([-axis[1],axis[0]]), (-half,half))):
+                                  (cross, (lateral-half,lateral+half))):
             start, change = (xy-p1)@direction, (p2-xy)@direction
             if abs(change) < 1e-9:
                 if not bounds[0] <= start <= bounds[1]:

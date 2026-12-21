@@ -67,7 +67,7 @@ class SavedViewsTest(unittest.TestCase):
         self.live.cells[(0,0,0)] = [0.,0.,0.]
         self.live.use_reference(cells,ref)
         self.assertEqual(original,self.live.collection)
-        expected = transform(np.array([[1.,2.,.5],[.7,2.,0.]]),delta)
+        expected = transform(np.array([[1.,2.,.5],[.6,2.,0.]]),delta)
         np.testing.assert_allclose(self.live.dock_wall(0)['center'],expected[0],atol=.05)
         np.testing.assert_allclose(ref['goal'],expected[1,:2],atol=.05)
         np.testing.assert_allclose(ref['wall']['across'],[math.sin(delta[2]),-math.cos(delta[2]),0],atol=.03)
@@ -215,7 +215,7 @@ class SavedViewsTest(unittest.TestCase):
 
     def test_nearest_uses_registered_pose_and_tag_with_distinct_map_id(self):
         from missao_tag import nearest_order, submit_nearest
-        wall = dict(center=[1.3,0,.5], across=[0,-1,0], up=[0,0,1], width_m=1., height_m=1.)
+        wall = dict(center=[1.4,0,.5], across=[0,-1,0], up=[0,0,1], width_m=1., height_m=1.)
         stations = {'71':dict(wall=wall, goal=[1.,0.]),
                     '8':dict(goal=[-3.,1.], charging_point=dict(xy=[-3.,1.]))}
         meta = dict(version=1, id='a'*32, collection='b'*32, frame='camera_init', kind='mapa',

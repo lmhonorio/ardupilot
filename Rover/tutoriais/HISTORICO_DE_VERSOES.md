@@ -1,5 +1,28 @@
 # Histórico de versões do rover
 
+## 21/12/2026 · Recuperação do docking e acompanhamento da recarga
+
+**Commit** `feat(rover): isola o canal da estação e ajusta o destino de recarga por mapa`
+
+**Revisão de base** `f9b525dc0d` na branch `roverCitenel`. A interface correspondente é o [QGroundControl Herelink 78b569d](https://github.com/Grin-UFJF/qgroundcontrol-herelink/commit/78b569d7b339b4b9a9d32ad384bea454a2e3c7cb), na branch `rover-estacao`.
+
+### Operação
+
+- **Comunicação da estação.** O gerenciador e o executor enviam comandos por um socket local ao supervisor do link MAVLink. Ele verifica a sessão da Cube, descarta mensagens com mais de 100 ms de fila e impede a repetição de comandos de movimento antigos. [Canal local](../mid360/mapa_web/canal_estacao.py) · [Configuração e instalação](docking/ESTACAO_QGC.md)
+- **Recuperação da localização.** Quando a entrada perde o registro no mapa, o gerenciador procura uma pose válida com o rover freado. O monitor exige confirmações recentes de frenagem, sessão, modo e fonte do EKF antes de autorizar o realinhamento de ExternalNav. O executor revalida a fonte antes de retomar o movimento. [Monitor](../mid360/mapa_web/monitor_docking.py) · [Recuperação](../mid360/mapa_web/recuperacao_dock.py)
+- **Destino e eixo.** O mapScan e a Raspberry usam 40 cm da parede como referência padrão para o AprilTag. Cada estação pode guardar sua própria distância e correção lateral. P2, P1 e destino se deslocam juntos. O mapa operacional da estação 0 recebeu um ajuste de 3 cm à direita e 3 cm à frente no rumo do rover. Os mapas operacionais permanecem nos equipamentos. [Geometria e cadastro](mid360/MAPA_WEB.md#ajuste-do-ponto-de-recarga)
+- **Painel do QGroundControl.** A interface exibe a frequência e a idade da odometria e a fonte do EKF. Durante CHARGING, o campo Parâmetro acompanha os segundos restantes ou a tensão da bateria 1. A Cube continua responsável pela conclusão da espera. [Leitura do painel](docking/ESTACAO_QGC.md#o-que-aparece-em-parâmetro-durante-charging)
+
+### Verificação
+
+| Ensaio | Resultado |
+| --- | --- |
+| mapScan e docking | 209 testes passaram com desvio ligado e os mesmos 209 passaram com desvio desligado. A cobertura inclui a transformação do eixo entre referenciais e a preservação da parede medida. |
+| QGroundControl no Linux | Passaram as dez verificações offline, incluindo o painel, as fases da estação e os planos de tempo, tensão e repetição. |
+| Reprodução de telemetria | Com 309 mensagens da espera de 60 s registrada na Cube, a interface calculou os 61 valores de 60 a 0, em ordem. As mudanças de tensão e a ausência de leitura foram verificadas com mensagens simuladas. |
+
+O ajuste do mapa foi conferido no PC e na Raspberry. A reprodução de telemetria não movimentou o rover.
+
 ## 18/12/2026 · Missões de estação e alinhamento final pelo FAST-LIO
 
 **Commit** `feat(rover): integra docking, recarga e saída em AUTO e prioriza o rumo no eixo`
