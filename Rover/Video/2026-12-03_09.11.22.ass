@@ -1,0 +1,400 @@
+[Script Info]
+Title: QGroundControl Subtitle Telemetry file
+ScriptType: v4.00+
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+YCbCr Matrix: TV.601
+PlayResX: 640
+PlayResY: 640
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Monospace,12,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,2,1,10,10,10,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.0,0:00:01.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:00.0,0:00:01.0,Default,,0,0,0,,{\pos(135,610)}-1.6 m\N5.7 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:00.0,0:00:01.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:00.0,0:00:01.0,Default,,0,0,0,,{\pos(320,610)}0.0 m/s\N0.0 m/s\N00:19:57 \N10.0 m
+Dialogue: 0,0:00:00.0,0:00:01.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:00.0,0:00:01.0,Default,,0,0,0,,{\pos(505,610)}-1.6 m\N0 \N0 \N09:11:23 
+Dialogue: 0,0:00:00.0,0:00:01.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:01.0,0:00:02.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:01.0,0:00:02.0,Default,,0,0,0,,{\pos(135,610)}-1.5 m\N5.7 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:01.0,0:00:02.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:01.0,0:00:02.0,Default,,0,0,0,,{\pos(320,610)}0.0 m/s\N0.0 m/s\N00:19:58 \N10.0 m
+Dialogue: 0,0:00:01.0,0:00:02.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:01.0,0:00:02.0,Default,,0,0,0,,{\pos(505,610)}-1.5 m\N0 \N0 \N09:11:24 
+Dialogue: 0,0:00:01.0,0:00:02.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:02.0,0:00:03.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:02.0,0:00:03.0,Default,,0,0,0,,{\pos(135,610)}-1.5 m\N5.7 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:02.0,0:00:03.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:02.0,0:00:03.0,Default,,0,0,0,,{\pos(320,610)}0.0 m/s\N0.0 m/s\N00:19:59 \N10.0 m
+Dialogue: 0,0:00:02.0,0:00:03.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:02.0,0:00:03.0,Default,,0,0,0,,{\pos(505,610)}-1.5 m\N0 \N0 \N09:11:25 
+Dialogue: 0,0:00:02.0,0:00:03.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:03.0,0:00:04.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:03.0,0:00:04.0,Default,,0,0,0,,{\pos(135,610)}-1.4 m\N5.7 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:03.0,0:00:04.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:03.0,0:00:04.0,Default,,0,0,0,,{\pos(320,610)}0.0 m/s\N0.0 m/s\N00:20:00 \N10.0 m
+Dialogue: 0,0:00:03.0,0:00:04.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:03.0,0:00:04.0,Default,,0,0,0,,{\pos(505,610)}-1.4 m\N0 \N0 \N09:11:26 
+Dialogue: 0,0:00:03.0,0:00:04.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:04.0,0:00:05.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:04.0,0:00:05.0,Default,,0,0,0,,{\pos(135,610)}-1.4 m\N5.6 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:04.0,0:00:05.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:04.0,0:00:05.0,Default,,0,0,0,,{\pos(320,610)}0.0 m/s\N0.0 m/s\N00:20:01 \N10.0 m
+Dialogue: 0,0:00:04.0,0:00:05.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:04.0,0:00:05.0,Default,,0,0,0,,{\pos(505,610)}-1.4 m\N0 \N0 \N09:11:27 
+Dialogue: 0,0:00:04.0,0:00:05.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:05.0,0:00:06.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:05.0,0:00:06.0,Default,,0,0,0,,{\pos(135,610)}-1.4 m\N5.6 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:05.0,0:00:06.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:05.0,0:00:06.0,Default,,0,0,0,,{\pos(320,610)}0.0 m/s\N0.0 m/s\N00:20:02 \N10.0 m
+Dialogue: 0,0:00:05.0,0:00:06.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:05.0,0:00:06.0,Default,,0,0,0,,{\pos(505,610)}-1.4 m\N0 \N0 \N09:11:28 
+Dialogue: 0,0:00:05.0,0:00:06.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:06.0,0:00:07.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:06.0,0:00:07.0,Default,,0,0,0,,{\pos(135,610)}-1.5 m\N5.6 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:06.0,0:00:07.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:06.0,0:00:07.0,Default,,0,0,0,,{\pos(320,610)}0.0 m/s\N0.0 m/s\N00:20:03 \N10.0 m
+Dialogue: 0,0:00:06.0,0:00:07.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:06.0,0:00:07.0,Default,,0,0,0,,{\pos(505,610)}-1.5 m\N0 \N0 \N09:11:29 
+Dialogue: 0,0:00:06.0,0:00:07.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:07.0,0:00:08.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:07.0,0:00:08.0,Default,,0,0,0,,{\pos(135,610)}-1.5 m\N5.6 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:07.0,0:00:08.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:07.0,0:00:08.0,Default,,0,0,0,,{\pos(320,610)}0.0 m/s\N0.0 m/s\N00:20:04 \N10.0 m
+Dialogue: 0,0:00:07.0,0:00:08.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:07.0,0:00:08.0,Default,,0,0,0,,{\pos(505,610)}-1.5 m\N0 \N0 \N09:11:30 
+Dialogue: 0,0:00:07.0,0:00:08.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:08.0,0:00:09.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:08.0,0:00:09.0,Default,,0,0,0,,{\pos(135,610)}-1.6 m\N5.5 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:08.0,0:00:09.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:08.0,0:00:09.0,Default,,0,0,0,,{\pos(320,610)}0.0 m/s\N0.0 m/s\N00:20:05 \N10.0 m
+Dialogue: 0,0:00:08.0,0:00:09.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:08.0,0:00:09.0,Default,,0,0,0,,{\pos(505,610)}-1.6 m\N0 \N0 \N09:11:31 
+Dialogue: 0,0:00:08.0,0:00:09.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:09.0,0:00:10.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:09.0,0:00:10.0,Default,,0,0,0,,{\pos(135,610)}-1.6 m\N5.5 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:09.0,0:00:10.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:09.0,0:00:10.0,Default,,0,0,0,,{\pos(320,610)}0.0 m/s\N0.0 m/s\N00:20:06 \N10.0 m
+Dialogue: 0,0:00:09.0,0:00:10.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:09.0,0:00:10.0,Default,,0,0,0,,{\pos(505,610)}-1.6 m\N0 \N0 \N09:11:32 
+Dialogue: 0,0:00:09.0,0:00:10.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:10.0,0:00:11.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:10.0,0:00:11.0,Default,,0,0,0,,{\pos(135,610)}-1.6 m\N5.4 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:10.0,0:00:11.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:10.0,0:00:11.0,Default,,0,0,0,,{\pos(320,610)}0.0 m/s\N0.0 m/s\N00:20:07 \N10.0 m
+Dialogue: 0,0:00:10.0,0:00:11.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:10.0,0:00:11.0,Default,,0,0,0,,{\pos(505,610)}-1.6 m\N0 \N0 \N09:11:33 
+Dialogue: 0,0:00:10.0,0:00:11.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:11.0,0:00:12.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:11.0,0:00:12.0,Default,,0,0,0,,{\pos(135,610)}-1.7 m\N5.4 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:11.0,0:00:12.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:11.0,0:00:12.0,Default,,0,0,0,,{\pos(320,610)}0.2 m/s\N0.2 m/s\N00:20:08 \N10.0 m
+Dialogue: 0,0:00:11.0,0:00:12.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:11.0,0:00:12.0,Default,,0,0,0,,{\pos(505,610)}-1.7 m\N0 \N0 \N09:11:34 
+Dialogue: 0,0:00:11.0,0:00:12.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:12.0,0:00:13.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:12.0,0:00:13.0,Default,,0,0,0,,{\pos(135,610)}-1.7 m\N5.4 m\N9 %\N0.0 m/s
+Dialogue: 0,0:00:12.0,0:00:13.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:12.0,0:00:13.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:09 \N10.0 m
+Dialogue: 0,0:00:12.0,0:00:13.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:12.0,0:00:13.0,Default,,0,0,0,,{\pos(505,610)}-1.7 m\N0 \N0 \N09:11:35 
+Dialogue: 0,0:00:12.0,0:00:13.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:13.0,0:00:14.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:13.0,0:00:14.0,Default,,0,0,0,,{\pos(135,610)}-1.7 m\N5.4 m\N3 %\N0.0 m/s
+Dialogue: 0,0:00:13.0,0:00:14.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:13.0,0:00:14.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:10 \N10.0 m
+Dialogue: 0,0:00:13.0,0:00:14.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:13.0,0:00:14.0,Default,,0,0,0,,{\pos(505,610)}-1.7 m\N0 \N0 \N09:11:36 
+Dialogue: 0,0:00:13.0,0:00:14.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:14.0,0:00:15.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:14.0,0:00:15.0,Default,,0,0,0,,{\pos(135,610)}-1.7 m\N5.4 m\N1 %\N0.0 m/s
+Dialogue: 0,0:00:14.0,0:00:15.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:14.0,0:00:15.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:11 \N10.0 m
+Dialogue: 0,0:00:14.0,0:00:15.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:14.0,0:00:15.0,Default,,0,0,0,,{\pos(505,610)}-1.7 m\N0 \N0 \N09:11:37 
+Dialogue: 0,0:00:14.0,0:00:15.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:15.0,0:00:16.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:15.0,0:00:16.0,Default,,0,0,0,,{\pos(135,610)}-1.7 m\N5.4 m\N14 %\N0.0 m/s
+Dialogue: 0,0:00:15.0,0:00:16.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:15.0,0:00:16.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:12 \N10.0 m
+Dialogue: 0,0:00:15.0,0:00:16.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:15.0,0:00:16.0,Default,,0,0,0,,{\pos(505,610)}-1.7 m\N0 \N0 \N09:11:38 
+Dialogue: 0,0:00:15.0,0:00:16.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:16.0,0:00:17.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:16.0,0:00:17.0,Default,,0,0,0,,{\pos(135,610)}-1.8 m\N5.4 m\N4 %\N0.0 m/s
+Dialogue: 0,0:00:16.0,0:00:17.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:16.0,0:00:17.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:13 \N10.0 m
+Dialogue: 0,0:00:16.0,0:00:17.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:16.0,0:00:17.0,Default,,0,0,0,,{\pos(505,610)}-1.8 m\N0 \N0 \N09:11:39 
+Dialogue: 0,0:00:16.0,0:00:17.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:17.0,0:00:18.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:17.0,0:00:18.0,Default,,0,0,0,,{\pos(135,610)}-1.7 m\N5.4 m\N17 %\N0.0 m/s
+Dialogue: 0,0:00:17.0,0:00:18.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:17.0,0:00:18.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:14 \N10.0 m
+Dialogue: 0,0:00:17.0,0:00:18.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:17.0,0:00:18.0,Default,,0,0,0,,{\pos(505,610)}-1.7 m\N0 \N0 \N09:11:40 
+Dialogue: 0,0:00:17.0,0:00:18.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:18.0,0:00:19.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:18.0,0:00:19.0,Default,,0,0,0,,{\pos(135,610)}-1.8 m\N5.3 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:18.0,0:00:19.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:18.0,0:00:19.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:15 \N10.0 m
+Dialogue: 0,0:00:18.0,0:00:19.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:18.0,0:00:19.0,Default,,0,0,0,,{\pos(505,610)}-1.8 m\N0 \N0 \N09:11:41 
+Dialogue: 0,0:00:18.0,0:00:19.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:19.0,0:00:20.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:19.0,0:00:20.0,Default,,0,0,0,,{\pos(135,610)}-1.8 m\N5.3 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:19.0,0:00:20.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:19.0,0:00:20.0,Default,,0,0,0,,{\pos(320,610)}0.2 m/s\N0.2 m/s\N00:20:16 \N10.0 m
+Dialogue: 0,0:00:19.0,0:00:20.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:19.0,0:00:20.0,Default,,0,0,0,,{\pos(505,610)}-1.8 m\N0 \N0 \N09:11:42 
+Dialogue: 0,0:00:19.0,0:00:20.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:20.0,0:00:21.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:20.0,0:00:21.0,Default,,0,0,0,,{\pos(135,610)}-1.8 m\N5.3 m\N18 %\N0.0 m/s
+Dialogue: 0,0:00:20.0,0:00:21.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:20.0,0:00:21.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:17 \N10.0 m
+Dialogue: 0,0:00:20.0,0:00:21.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:20.0,0:00:21.0,Default,,0,0,0,,{\pos(505,610)}-1.8 m\N0 \N0 \N09:11:43 
+Dialogue: 0,0:00:20.0,0:00:21.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:21.0,0:00:22.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:21.0,0:00:22.0,Default,,0,0,0,,{\pos(135,610)}-1.8 m\N5.3 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:21.0,0:00:22.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:21.0,0:00:22.0,Default,,0,0,0,,{\pos(320,610)}0.2 m/s\N0.2 m/s\N00:20:18 \N10.0 m
+Dialogue: 0,0:00:21.0,0:00:22.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:21.0,0:00:22.0,Default,,0,0,0,,{\pos(505,610)}-1.8 m\N0 \N0 \N09:11:44 
+Dialogue: 0,0:00:21.0,0:00:22.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:22.0,0:00:23.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:22.0,0:00:23.0,Default,,0,0,0,,{\pos(135,610)}-1.9 m\N5.3 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:22.0,0:00:23.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:22.0,0:00:23.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:19 \N10.0 m
+Dialogue: 0,0:00:22.0,0:00:23.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:22.0,0:00:23.0,Default,,0,0,0,,{\pos(505,610)}-1.9 m\N0 \N0 \N09:11:45 
+Dialogue: 0,0:00:22.0,0:00:23.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:23.0,0:00:24.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:23.0,0:00:24.0,Default,,0,0,0,,{\pos(135,610)}-1.9 m\N5.3 m\N15 %\N0.0 m/s
+Dialogue: 0,0:00:23.0,0:00:24.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:23.0,0:00:24.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:20 \N10.0 m
+Dialogue: 0,0:00:23.0,0:00:24.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:23.0,0:00:24.0,Default,,0,0,0,,{\pos(505,610)}-1.9 m\N0 \N0 \N09:11:46 
+Dialogue: 0,0:00:23.0,0:00:24.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:24.0,0:00:25.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:24.0,0:00:25.0,Default,,0,0,0,,{\pos(135,610)}-1.9 m\N5.3 m\N4 %\N0.0 m/s
+Dialogue: 0,0:00:24.0,0:00:25.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:24.0,0:00:25.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:21 \N12.1 m
+Dialogue: 0,0:00:24.0,0:00:25.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:24.0,0:00:25.0,Default,,0,0,0,,{\pos(505,610)}-1.9 m\N0 \N0 \N09:11:47 
+Dialogue: 0,0:00:24.0,0:00:25.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:25.0,0:00:26.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:25.0,0:00:26.0,Default,,0,0,0,,{\pos(135,610)}-1.9 m\N5.3 m\N10 %\N0.0 m/s
+Dialogue: 0,0:00:25.0,0:00:26.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:25.0,0:00:26.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:22 \N12.1 m
+Dialogue: 0,0:00:25.0,0:00:26.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:25.0,0:00:26.0,Default,,0,0,0,,{\pos(505,610)}-1.9 m\N0 \N0 \N09:11:48 
+Dialogue: 0,0:00:25.0,0:00:26.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:26.0,0:00:27.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:26.0,0:00:27.0,Default,,0,0,0,,{\pos(135,610)}-2.0 m\N5.3 m\N15 %\N0.0 m/s
+Dialogue: 0,0:00:26.0,0:00:27.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:26.0,0:00:27.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:23 \N12.1 m
+Dialogue: 0,0:00:26.0,0:00:27.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:26.0,0:00:27.0,Default,,0,0,0,,{\pos(505,610)}-2.0 m\N0 \N0 \N09:11:49 
+Dialogue: 0,0:00:26.0,0:00:27.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:27.0,0:00:28.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:27.0,0:00:28.0,Default,,0,0,0,,{\pos(135,610)}-2.0 m\N5.4 m\N3 %\N0.0 m/s
+Dialogue: 0,0:00:27.0,0:00:28.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:27.0,0:00:28.0,Default,,0,0,0,,{\pos(320,610)}0.2 m/s\N0.2 m/s\N00:20:24 \N12.1 m
+Dialogue: 0,0:00:27.0,0:00:28.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:27.0,0:00:28.0,Default,,0,0,0,,{\pos(505,610)}-2.0 m\N0 \N0 \N09:11:50 
+Dialogue: 0,0:00:27.0,0:00:28.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:28.0,0:00:29.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:28.0,0:00:29.0,Default,,0,0,0,,{\pos(135,610)}-1.9 m\N5.4 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:28.0,0:00:29.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:28.0,0:00:29.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:25 \N12.1 m
+Dialogue: 0,0:00:28.0,0:00:29.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:28.0,0:00:29.0,Default,,0,0,0,,{\pos(505,610)}-1.9 m\N0 \N0 \N09:11:51 
+Dialogue: 0,0:00:28.0,0:00:29.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:29.0,0:00:30.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:29.0,0:00:30.0,Default,,0,0,0,,{\pos(135,610)}-2.0 m\N5.3 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:29.0,0:00:30.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:29.0,0:00:30.0,Default,,0,0,0,,{\pos(320,610)}0.2 m/s\N0.2 m/s\N00:20:26 \N12.1 m
+Dialogue: 0,0:00:29.0,0:00:30.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:29.0,0:00:30.0,Default,,0,0,0,,{\pos(505,610)}-2.0 m\N0 \N0 \N09:11:52 
+Dialogue: 0,0:00:29.0,0:00:30.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:30.0,0:00:31.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:30.0,0:00:31.0,Default,,0,0,0,,{\pos(135,610)}-2.0 m\N5.3 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:30.0,0:00:31.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:30.0,0:00:31.0,Default,,0,0,0,,{\pos(320,610)}0.2 m/s\N0.2 m/s\N00:20:27 \N12.1 m
+Dialogue: 0,0:00:30.0,0:00:31.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:30.0,0:00:31.0,Default,,0,0,0,,{\pos(505,610)}-2.0 m\N0 \N0 \N09:11:53 
+Dialogue: 0,0:00:30.0,0:00:31.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:31.0,0:00:32.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:31.0,0:00:32.0,Default,,0,0,0,,{\pos(135,610)}-1.9 m\N5.2 m\N9 %\N0.0 m/s
+Dialogue: 0,0:00:31.0,0:00:32.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:31.0,0:00:32.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:28 \N12.1 m
+Dialogue: 0,0:00:31.0,0:00:32.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:31.0,0:00:32.0,Default,,0,0,0,,{\pos(505,610)}-1.9 m\N0 \N0 \N09:11:54 
+Dialogue: 0,0:00:31.0,0:00:32.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:32.0,0:00:33.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:32.0,0:00:33.0,Default,,0,0,0,,{\pos(135,610)}-1.9 m\N5.3 m\N21 %\N0.0 m/s
+Dialogue: 0,0:00:32.0,0:00:33.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:32.0,0:00:33.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:29 \N12.1 m
+Dialogue: 0,0:00:32.0,0:00:33.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:32.0,0:00:33.0,Default,,0,0,0,,{\pos(505,610)}-1.9 m\N0 \N0 \N09:11:55 
+Dialogue: 0,0:00:32.0,0:00:33.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:33.0,0:00:34.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:33.0,0:00:34.0,Default,,0,0,0,,{\pos(135,610)}-1.9 m\N5.3 m\N4 %\N0.0 m/s
+Dialogue: 0,0:00:33.0,0:00:34.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:33.0,0:00:34.0,Default,,0,0,0,,{\pos(320,610)}0.2 m/s\N0.2 m/s\N00:20:30 \N12.1 m
+Dialogue: 0,0:00:33.0,0:00:34.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:33.0,0:00:34.0,Default,,0,0,0,,{\pos(505,610)}-1.9 m\N0 \N0 \N09:11:56 
+Dialogue: 0,0:00:33.0,0:00:34.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:34.0,0:00:35.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:34.0,0:00:35.0,Default,,0,0,0,,{\pos(135,610)}-1.9 m\N5.3 m\N4 %\N0.0 m/s
+Dialogue: 0,0:00:34.0,0:00:35.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:34.0,0:00:35.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:31 \N12.1 m
+Dialogue: 0,0:00:34.0,0:00:35.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:34.0,0:00:35.0,Default,,0,0,0,,{\pos(505,610)}-1.9 m\N0 \N0 \N09:11:57 
+Dialogue: 0,0:00:34.0,0:00:35.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:35.0,0:00:36.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:35.0,0:00:36.0,Default,,0,0,0,,{\pos(135,610)}-1.9 m\N5.4 m\N3 %\N0.0 m/s
+Dialogue: 0,0:00:35.0,0:00:36.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:35.0,0:00:36.0,Default,,0,0,0,,{\pos(320,610)}0.2 m/s\N0.2 m/s\N00:20:32 \N12.1 m
+Dialogue: 0,0:00:35.0,0:00:36.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:35.0,0:00:36.0,Default,,0,0,0,,{\pos(505,610)}-1.9 m\N0 \N0 \N09:11:58 
+Dialogue: 0,0:00:35.0,0:00:36.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:36.0,0:00:37.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:36.0,0:00:37.0,Default,,0,0,0,,{\pos(135,610)}-1.8 m\N5.4 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:36.0,0:00:37.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:36.0,0:00:37.0,Default,,0,0,0,,{\pos(320,610)}0.2 m/s\N0.2 m/s\N00:20:33 \N12.1 m
+Dialogue: 0,0:00:36.0,0:00:37.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:36.0,0:00:37.0,Default,,0,0,0,,{\pos(505,610)}-1.8 m\N0 \N0 \N09:11:59 
+Dialogue: 0,0:00:36.0,0:00:37.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:37.0,0:00:38.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:37.0,0:00:38.0,Default,,0,0,0,,{\pos(135,610)}-1.8 m\N5.4 m\N20 %\N0.0 m/s
+Dialogue: 0,0:00:37.0,0:00:38.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:37.0,0:00:38.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:34 \N12.1 m
+Dialogue: 0,0:00:37.0,0:00:38.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:37.0,0:00:38.0,Default,,0,0,0,,{\pos(505,610)}-1.8 m\N0 \N0 \N09:12:00 
+Dialogue: 0,0:00:37.0,0:00:38.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:38.0,0:00:39.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:38.0,0:00:39.0,Default,,0,0,0,,{\pos(135,610)}-1.8 m\N5.4 m\N9 %\N0.0 m/s
+Dialogue: 0,0:00:38.0,0:00:39.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:38.0,0:00:39.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:35 \N12.1 m
+Dialogue: 0,0:00:38.0,0:00:39.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:38.0,0:00:39.0,Default,,0,0,0,,{\pos(505,610)}-1.8 m\N0 \N0 \N09:12:01 
+Dialogue: 0,0:00:38.0,0:00:39.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:39.0,0:00:40.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:39.0,0:00:40.0,Default,,0,0,0,,{\pos(135,610)}-1.9 m\N5.4 m\N17 %\N0.0 m/s
+Dialogue: 0,0:00:39.0,0:00:40.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:39.0,0:00:40.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:36 \N12.1 m
+Dialogue: 0,0:00:39.0,0:00:40.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:39.0,0:00:40.0,Default,,0,0,0,,{\pos(505,610)}-1.9 m\N0 \N0 \N09:12:02 
+Dialogue: 0,0:00:39.0,0:00:40.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:40.0,0:00:41.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:40.0,0:00:41.0,Default,,0,0,0,,{\pos(135,610)}-1.9 m\N5.4 m\N2 %\N0.0 m/s
+Dialogue: 0,0:00:40.0,0:00:41.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:40.0,0:00:41.0,Default,,0,0,0,,{\pos(320,610)}0.2 m/s\N0.2 m/s\N00:20:37 \N14.1 m
+Dialogue: 0,0:00:40.0,0:00:41.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:40.0,0:00:41.0,Default,,0,0,0,,{\pos(505,610)}-1.9 m\N0 \N0 \N09:12:03 
+Dialogue: 0,0:00:40.0,0:00:41.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:41.0,0:00:42.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:41.0,0:00:42.0,Default,,0,0,0,,{\pos(135,610)}-1.9 m\N5.4 m\N21 %\N0.0 m/s
+Dialogue: 0,0:00:41.0,0:00:42.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:41.0,0:00:42.0,Default,,0,0,0,,{\pos(320,610)}0.2 m/s\N0.2 m/s\N00:20:38 \N14.1 m
+Dialogue: 0,0:00:41.0,0:00:42.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:41.0,0:00:42.0,Default,,0,0,0,,{\pos(505,610)}-1.9 m\N0 \N0 \N09:12:04 
+Dialogue: 0,0:00:41.0,0:00:42.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:42.0,0:00:43.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:42.0,0:00:43.0,Default,,0,0,0,,{\pos(135,610)}-1.9 m\N5.2 m\N68 %\N0.0 m/s
+Dialogue: 0,0:00:42.0,0:00:43.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:42.0,0:00:43.0,Default,,0,0,0,,{\pos(320,610)}0.3 m/s\N0.3 m/s\N00:20:39 \N14.1 m
+Dialogue: 0,0:00:42.0,0:00:43.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:42.0,0:00:43.0,Default,,0,0,0,,{\pos(505,610)}-1.9 m\N0 \N0 \N09:12:05 
+Dialogue: 0,0:00:42.0,0:00:43.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:43.0,0:00:44.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:43.0,0:00:44.0,Default,,0,0,0,,{\pos(135,610)}-1.9 m\N5.0 m\N0 %\N0.2 m/s
+Dialogue: 0,0:00:43.0,0:00:44.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:43.0,0:00:44.0,Default,,0,0,0,,{\pos(320,610)}0.3 m/s\N0.3 m/s\N00:20:40 \N14.1 m
+Dialogue: 0,0:00:43.0,0:00:44.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:43.0,0:00:44.0,Default,,0,0,0,,{\pos(505,610)}-1.9 m\N0 \N0 \N09:12:06 
+Dialogue: 0,0:00:43.0,0:00:44.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:44.0,0:00:45.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:44.0,0:00:45.0,Default,,0,0,0,,{\pos(135,610)}-1.8 m\N4.7 m\N0 %\N0.1 m/s
+Dialogue: 0,0:00:44.0,0:00:45.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:44.0,0:00:45.0,Default,,0,0,0,,{\pos(320,610)}0.4 m/s\N0.4 m/s\N00:20:41 \N14.1 m
+Dialogue: 0,0:00:44.0,0:00:45.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:44.0,0:00:45.0,Default,,0,0,0,,{\pos(505,610)}-1.8 m\N0 \N0 \N09:12:07 
+Dialogue: 0,0:00:44.0,0:00:45.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:45.0,0:00:46.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:45.0,0:00:46.0,Default,,0,0,0,,{\pos(135,610)}-1.8 m\N4.5 m\N0 %\N0.1 m/s
+Dialogue: 0,0:00:45.0,0:00:46.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:45.0,0:00:46.0,Default,,0,0,0,,{\pos(320,610)}0.4 m/s\N0.4 m/s\N00:20:42 \N14.1 m
+Dialogue: 0,0:00:45.0,0:00:46.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:45.0,0:00:46.0,Default,,0,0,0,,{\pos(505,610)}-1.8 m\N0 \N0 \N09:12:08 
+Dialogue: 0,0:00:45.0,0:00:46.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:46.0,0:00:47.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:46.0,0:00:47.0,Default,,0,0,0,,{\pos(135,610)}-1.7 m\N4.6 m\N0 %\N0.1 m/s
+Dialogue: 0,0:00:46.0,0:00:47.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:46.0,0:00:47.0,Default,,0,0,0,,{\pos(320,610)}0.3 m/s\N0.3 m/s\N00:20:43 \N14.1 m
+Dialogue: 0,0:00:46.0,0:00:47.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:46.0,0:00:47.0,Default,,0,0,0,,{\pos(505,610)}-1.7 m\N0 \N0 \N09:12:09 
+Dialogue: 0,0:00:46.0,0:00:47.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:47.0,0:00:48.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:47.0,0:00:48.0,Default,,0,0,0,,{\pos(135,610)}-1.7 m\N4.6 m\N0 %\N0.1 m/s
+Dialogue: 0,0:00:47.0,0:00:48.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:47.0,0:00:48.0,Default,,0,0,0,,{\pos(320,610)}0.3 m/s\N0.3 m/s\N00:20:44 \N14.1 m
+Dialogue: 0,0:00:47.0,0:00:48.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:47.0,0:00:48.0,Default,,0,0,0,,{\pos(505,610)}-1.7 m\N0 \N0 \N09:12:10 
+Dialogue: 0,0:00:47.0,0:00:48.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:48.0,0:00:49.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:48.0,0:00:49.0,Default,,0,0,0,,{\pos(135,610)}-1.7 m\N4.6 m\N0 %\N0.1 m/s
+Dialogue: 0,0:00:48.0,0:00:49.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:48.0,0:00:49.0,Default,,0,0,0,,{\pos(320,610)}0.2 m/s\N0.2 m/s\N00:20:45 \N14.1 m
+Dialogue: 0,0:00:48.0,0:00:49.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:48.0,0:00:49.0,Default,,0,0,0,,{\pos(505,610)}-1.7 m\N0 \N0 \N09:12:11 
+Dialogue: 0,0:00:48.0,0:00:49.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:49.0,0:00:50.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:49.0,0:00:50.0,Default,,0,0,0,,{\pos(135,610)}-1.8 m\N4.6 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:49.0,0:00:50.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:49.0,0:00:50.0,Default,,0,0,0,,{\pos(320,610)}0.2 m/s\N0.2 m/s\N00:20:46 \N14.1 m
+Dialogue: 0,0:00:49.0,0:00:50.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:49.0,0:00:50.0,Default,,0,0,0,,{\pos(505,610)}-1.8 m\N0 \N0 \N09:12:12 
+Dialogue: 0,0:00:49.0,0:00:50.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:50.0,0:00:51.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:50.0,0:00:51.0,Default,,0,0,0,,{\pos(135,610)}-1.8 m\N4.6 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:50.0,0:00:51.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:50.0,0:00:51.0,Default,,0,0,0,,{\pos(320,610)}0.2 m/s\N0.2 m/s\N00:20:47 \N14.1 m
+Dialogue: 0,0:00:50.0,0:00:51.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:50.0,0:00:51.0,Default,,0,0,0,,{\pos(505,610)}-1.8 m\N0 \N0 \N09:12:13 
+Dialogue: 0,0:00:50.0,0:00:51.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:51.0,0:00:52.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:51.0,0:00:52.0,Default,,0,0,0,,{\pos(135,610)}-1.9 m\N4.5 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:51.0,0:00:52.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:51.0,0:00:52.0,Default,,0,0,0,,{\pos(320,610)}0.1 m/s\N0.1 m/s\N00:20:48 \N14.1 m
+Dialogue: 0,0:00:51.0,0:00:52.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:51.0,0:00:52.0,Default,,0,0,0,,{\pos(505,610)}-1.9 m\N0 \N0 \N09:12:14 
+Dialogue: 0,0:00:51.0,0:00:52.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:52.0,0:00:53.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:52.0,0:00:53.0,Default,,0,0,0,,{\pos(135,610)}-1.9 m\N4.5 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:52.0,0:00:53.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:52.0,0:00:53.0,Default,,0,0,0,,{\pos(320,610)}0.0 m/s\N0.0 m/s\N00:20:49 \N14.1 m
+Dialogue: 0,0:00:52.0,0:00:53.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:52.0,0:00:53.0,Default,,0,0,0,,{\pos(505,610)}-1.9 m\N0 \N0 \N09:12:15 
+Dialogue: 0,0:00:52.0,0:00:53.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:53.0,0:00:54.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:53.0,0:00:54.0,Default,,0,0,0,,{\pos(135,610)}-1.9 m\N4.5 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:53.0,0:00:54.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:53.0,0:00:54.0,Default,,0,0,0,,{\pos(320,610)}0.0 m/s\N0.0 m/s\N00:20:50 \N14.1 m
+Dialogue: 0,0:00:53.0,0:00:54.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:53.0,0:00:54.0,Default,,0,0,0,,{\pos(505,610)}-1.9 m\N0 \N0 \N09:12:16 
+Dialogue: 0,0:00:53.0,0:00:54.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026
+Dialogue: 0,0:00:54.0,0:00:55.0,Default,,0,0,0,,{\an3\pos(125,610)}Alt (Rel):\NDistance to Home:\NThrottle %:\NClimb Rate:
+Dialogue: 0,0:00:54.0,0:00:55.0,Default,,0,0,0,,{\pos(135,610)}-1.9 m\N4.4 m\N0 %\N0.0 m/s
+Dialogue: 0,0:00:54.0,0:00:55.0,Default,,0,0,0,,{\an3\pos(310,610)}Ground Speed:\NGround Speed:\NFlight Time:\NFlight Distance:
+Dialogue: 0,0:00:54.0,0:00:55.0,Default,,0,0,0,,{\pos(320,610)}0.0 m/s\N0.0 m/s\N00:20:51 \N14.1 m
+Dialogue: 0,0:00:54.0,0:00:55.0,Default,,0,0,0,,{\an3\pos(495,610)}Alt (Rel):\NSat Count:\NGPS Lock:\NTime:
+Dialogue: 0,0:00:54.0,0:00:55.0,Default,,0,0,0,,{\pos(505,610)}-1.9 m\N0 \N0 \N09:12:17 
+Dialogue: 0,0:00:54.0,0:00:55.0,Default,,0,0,0,,{\pos(10,35)}03/12/2026

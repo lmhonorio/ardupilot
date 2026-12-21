@@ -1,0 +1,7 @@
+Mapa de operação do Rover-1 · estação 0 · 21/12/2026
+
+A nuvem de 18/12 tem 8.591 pontos. O JSON registra a cobertura de piso, o percurso e a geometria da estação atualizada em 21/12. O novo destino está 2 cm mais próximo da parede. A distância perpendicular é de 34,99 cm do MID360 e o deslocamento lateral é de 2,99 cm para a direita no sentido de entrada. O destino em metros no mapa é X −6,055148 e Y −2,619237. O GPS do destino está indisponível. P2 e P1 ficam a 3 m e 1 m do destino no mesmo eixo.
+
+Para restaurar no PC, copie o par .ply e .json para ~/MapasRover/ sem alterar os nomes. Preserve qualquer revisão local de mesmo nome antes de copiar. Para sincronizar com a Raspberry, com o veículo parado e sem manobra em andamento, selecione o mapa no mapScan e aguarde a confirmação do mapa ID 0. A seleção substitui a referência de docking na Raspberry.
+
+O arquivo 0.xy foi gerado no PC pelo mesmo codificador da seleção de mapa do mapScan. A releitura confirmou a nuvem, o piso e a posição da estação. É uma cópia para o formato do executor, sem histórico de ordens. A revisão ao vivo e os mapas antigos já excluídos não fazem parte desta cópia.

@@ -1,0 +1,28 @@
+Rover-1 · Cube Orange+ · 18/12/2026
+Coleta por SSH na Raspberry Rover-1, MAVROS e MAVFTP em @PARAM/param.pck
+Início 2026-12-18T17:53:56-03:00
+Fim 2026-12-18T17:54:05-03:00
+Cube MAVLink SYSID 1, componente 1, modo AUTO armado durante a leitura
+Versão ArduRover 4.6.0, revisão informada pela placa e25193e5
+Código local ArduPilot roverCitenel f9b525dc0d1f03cca106751c1aac8be79e385f41
+Código local QGroundControl rover-estacao 068e229c3aca67b46639a73b72e34ec9cf5e847f
+A placa informa o identificador de base usado na compilação. Os hashes locais registram as versões dos repositórios no PC no momento da cópia.
+
+Duas leituras independentes, 1064 parâmetros em cada uma, com pacotes idênticos.
+O arquivo .param foi relido pelo MAVParmDict. O .params para QGC preserva os IDs, os tipos e os valores. Ambos conferem com o pacote da Cube.
+DIFERENCAS.tsv compara a leitura com /home/grin/Backups/Rover-1/2026-12-18-firmware-estacao/depois/rover.param.
+Foram encontrados 14 valores diferentes, 0 nomes novos e 0 ausentes. A comparação inclui contadores, sensores e parâmetros dinâmicos.
+
+Valores observados
+ST_ENABLE = 1
+ST_CHG_SEC = 0
+ST_CHG_V = 0
+ATC_STR_RAT_MAX = 60
+BATT_MONITOR = 3
+GPS_TYPE = 0
+GPS_TYPE2 = 1
+GPS_PRIMARY = 1
+GPS_AUTO_SWITCH = 1
+EK3_SRC1_POSXY = 3
+CAN_P2_DRIVER = 2
+CAN_D2_PROTOCOL = 10

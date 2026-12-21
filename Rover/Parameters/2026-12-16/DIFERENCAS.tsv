@@ -1,0 +1,249 @@
+situacao	parametro	backup_2026-12-14_CAN_MANUAL	cube_2026-12-16
+alterado	AHRS_OPTIONS	3	0
+alterado	AHRS_TRIM_X	-0.00855549797	-0.029919913
+alterado	AHRS_TRIM_Y	0.0022769901	-0.00617750781
+alterado	ARMING_CHECK	0	1
+alterado	ATC_ACCEL_MAX	1	0.5
+alterado	ATC_DECEL_MAX	0	1
+alterado	ATC_SPEED_I	0.5	0.502708077
+alterado	ATC_SPEED_P	2	0.502708077
+alterado	ATC_STR_ACC_MAX	5	180
+alterado	ATC_STR_RAT_FF	0.5	0.349999994
+alterado	ATC_STR_RAT_FLTD	0	2
+alterado	ATC_STR_RAT_FLTE	2	5
+alterado	ATC_STR_RAT_FLTT	0	2
+alterado	ATC_STR_RAT_I	0.0199999996	0.0879999995
+alterado	ATC_STR_RAT_MAX	20	120
+alterado	ATC_STR_RAT_NEF	120	0
+alterado	ATC_STR_RAT_P	1	0.180000007
+alterado	ATC_TURN_MAX_G	1	2
+alterado	BARO1_GND_PRESS	100957.117	91155.2109
+alterado	BARO2_GND_PRESS	100969.328	91167.9922
+ausente na leitura atual	BATT_AMP_OFFSET	0	
+ausente na leitura atual	BATT_AMP_PERVLT	39.8769989	
+ausente na leitura atual	BATT_ARM_MAH	0	
+ausente na leitura atual	BATT_ARM_VOLT	0	
+ausente na leitura atual	BATT_CAPACITY	3300	
+ausente na leitura atual	BATT_CRT_MAH	0	
+ausente na leitura atual	BATT_CRT_VOLT	0	
+ausente na leitura atual	BATT_CURR_PIN	15	
+ausente na leitura atual	BATT_FS_CRT_ACT	0	
+ausente na leitura atual	BATT_FS_LOW_ACT	0	
+ausente na leitura atual	BATT_FS_VOLTSRC	0	
+ausente na leitura atual	BATT_LOW_MAH	0	
+ausente na leitura atual	BATT_LOW_TIMER	10	
+ausente na leitura atual	BATT_LOW_VOLT	0	
+alterado	BATT_MONITOR	3	0
+ausente na leitura atual	BATT_OPTIONS	0	
+ausente na leitura atual	BATT_SERIAL_NUM	-1	
+ausente na leitura atual	BATT_VLT_OFFSET	0	
+ausente na leitura atual	BATT_VOLT_MULT	12.0200005	
+ausente na leitura atual	BATT_VOLT_PIN	14	
+alterado	CANT_C_CRUISE	30	49
+alterado	CANT_C_SPDI	0.5	0.502708077
+alterado	CANT_C_SPDP	2	0.502708077
+alterado	CANT_C_STRFF	0.5	0.349999994
+alterado	CANT_C_STRI	0.0199999996	0.0879999995
+alterado	CANT_C_STRP	1	0.180000007
+alterado	CANT_P_CRUISE	30	74
+alterado	CANT_P_SPDI	0.5	0.8305884
+alterado	CANT_P_SPDP	2	0.8305884
+alterado	CANT_P_STRFF	0.5	0.555099487
+alterado	CANT_P_STRI	0.0199999996	0.277549803
+alterado	CANT_P_STRP	1	0.277549803
+alterado	CAN_D1_PROTOCOL	1	10
+ausente na leitura atual	CAN_D1_UC_ESC_BM	0	
+ausente na leitura atual	CAN_D1_UC_ESC_OF	0	
+ausente na leitura atual	CAN_D1_UC_ESC_RV	0	
+ausente na leitura atual	CAN_D1_UC_NODE	10	
+ausente na leitura atual	CAN_D1_UC_NTF_RT	20	
+ausente na leitura atual	CAN_D1_UC_OPTION	0	
+ausente na leitura atual	CAN_D1_UC_POOL	16384	
+ausente na leitura atual	CAN_D1_UC_RLY_RT	0	
+ausente na leitura atual	CAN_D1_UC_SER_EN	0	
+ausente na leitura atual	CAN_D1_UC_SRV_BM	0	
+ausente na leitura atual	CAN_D1_UC_SRV_RT	50	
+ausente na leitura atual	CAN_P1_BITRATE	1000000	
+alterado	CAN_P1_DRIVER	1	0
+ausente na leitura atual	CAN_P1_FDBITRATE	8	
+alterado	CIRC_RADIUS	4	3
+alterado	CIRC_SPEED	0	1
+alterado	COMPASS_DEC	-0.393501014	0
+alterado	COMPASS_DIA2_X	1	1.00854862
+alterado	COMPASS_DIA2_Y	1	0.990751565
+alterado	COMPASS_DIA2_Z	1	0.956884861
+alterado	COMPASS_DIA3_X	0.986711025	1
+alterado	COMPASS_DIA3_Y	1.02468705	1
+alterado	COMPASS_DIA3_Z	0.994047821	1
+alterado	COMPASS_DIA_X	1.03036201	1.13553679
+alterado	COMPASS_DIA_Y	0.95457077	1.07235849
+alterado	COMPASS_DIA_Z	1.00606501	1.09561515
+alterado	COMPASS_EXTERN3	1	0
+alterado	COMPASS_ODI2_X	0	0.0326356664
+alterado	COMPASS_ODI2_Y	0	0.0219558049
+alterado	COMPASS_ODI2_Z	0	0.0272828657
+alterado	COMPASS_ODI3_X	-0.0241745897	0
+alterado	COMPASS_ODI3_Y	-0.000626094872	0
+alterado	COMPASS_ODI3_Z	-0.00795468688	0
+alterado	COMPASS_ODI_X	-0.0261897203	-0.048726894
+alterado	COMPASS_ODI_Y	0.109975196	0.145203993
+alterado	COMPASS_ODI_Z	-0.00937728398	-0.0353415012
+alterado	COMPASS_OFS2_X	-371.021698	-303.987762
+alterado	COMPASS_OFS2_Y	-112.185898	-188.251923
+alterado	COMPASS_OFS2_Z	-225.272797	-185.198166
+alterado	COMPASS_OFS3_X	-49.5480118	0
+alterado	COMPASS_OFS3_Y	-307.635712	0
+alterado	COMPASS_OFS3_Z	-87.9891663	0
+alterado	COMPASS_OFS_X	-42.2096786	-49.8902016
+alterado	COMPASS_OFS_Y	-116.348198	30.2232208
+alterado	COMPASS_OFS_Z	-110.734901	-157.382858
+alterado	COMPASS_PRIO3_ID	97539	0
+alterado	COMPASS_SCALE	1.07708097	0
+alterado	COMPASS_SCALE2	1.05392802	0
+alterado	COMPASS_SCALE3	1.07442498	0
+alterado	COMPASS_USE3	0	1
+alterado	CRUISE_SPEED	0.5	0.999590695
+alterado	CRUISE_THROTTLE	30	49
+alterado	EK3_PRIMARY	1	0
+alterado	EK3_SRC2_POSXY	6	0
+alterado	EK3_SRC2_VELXY	6	0
+alterado	EK3_SRC2_YAW	6	0
+alterado	EK3_SRC3_POSXY	3	0
+alterado	EK3_SRC3_VELXY	6	0
+alterado	EK3_SRC3_VELZ	3	0
+alterado	EK3_SRC3_YAW	1	0
+alterado	EK3_SRC_OPTIONS	0	1
+alterado	ESC_ACC	0	800
+alterado	ESC_BRK	1	0
+alterado	ESC_CUR	10	20
+alterado	ESC_FF	0	0.00615586434
+alterado	ESC_FF1	0	0.00223266473
+alterado	ESC_FF2	0	0.00333189871
+alterado	ESC_FF3	0	0.00761721749
+alterado	ESC_FF4	0	0.0114416769
+alterado	ESC_GCS_HZ	4	10
+alterado	ESC_I	0.300000012	0.0768072009
+alterado	ESC_I1	0	0.0547113419
+alterado	ESC_I2	0	0.125874802
+alterado	ESC_I3	0	0.0476658717
+alterado	ESC_I4	0	0.0789767951
+alterado	ESC_IMAX	10	15
+alterado	ESC_LMASK	6	9
+alterado	ESC_LOC_MAX	15	10
+alterado	ESC_LOC_P	0	0.0500000007
+alterado	ESC_OPT	9	1
+alterado	ESC_P	0.0299999993	0.0923041552
+alterado	ESC_P1	0	0.0661930293
+alterado	ESC_P2	0	0.152590975
+alterado	ESC_P3	0	0.0559209064
+alterado	ESC_P4	0	0.0945117176
+alterado	ESC_PREF	0.5	0.200000003
+alterado	ESC_REV	0	6
+alterado	ESC_RPM	400	160
+alterado	ESC_SLIP	60	0
+alterado	ESC_STRIM	0	0.100000001
+alterado	ESC_TC	1	0
+alterado	ESC_TFF	0	0.200000003
+alterado	ESC_WT_RELAY	100	30
+alterado	FS_EKF_ACTION	3	1
+alterado	FS_THR_ENABLE	0	1
+alterado	GPS_TYPE2	1	0
+alterado	INS_ACC2OFFS_X	-0.0582855903	-0.0478168018
+alterado	INS_ACC2OFFS_Y	0.0306534693	0.030681612
+alterado	INS_ACC2OFFS_Z	-0.175676197	-0.170266345
+alterado	INS_ACC2SCAL_X	1.00204802	1.00216722
+alterado	INS_ACC2SCAL_Y	1.00241804	1.00260305
+alterado	INS_ACC2SCAL_Z	0.999702573	0.998532593
+alterado	INS_ACC2_CALTEMP	45	45.3125
+alterado	INS_ACC3OFFS_X	0.00343357609	0.00591088319
+alterado	INS_ACC3OFFS_Y	-0.0270667002	-0.032257095
+alterado	INS_ACC3OFFS_Z	0.1009802	0.0934758261
+alterado	INS_ACC3SCAL_X	1.00354195	1.00305223
+alterado	INS_ACC3SCAL_Y	1.00206602	1.00217664
+alterado	INS_ACC3SCAL_Z	1.00162101	1.00035882
+alterado	INS_ACC3_CALTEMP	47.375	51.125
+alterado	INS_ACCOFFS_X	0.02841077	0.0425835438
+alterado	INS_ACCOFFS_Y	-0.0238389503	-0.0340206437
+alterado	INS_ACCOFFS_Z	-0.0626355112	0.00350340642
+alterado	INS_ACCSCAL_X	0.999775171	0.999747336
+alterado	INS_ACCSCAL_Y	0.999647081	0.999796569
+alterado	INS_ACCSCAL_Z	1.00041997	0.998397529
+alterado	INS_GYR1_CALTEMP	46	28
+alterado	INS_GYR2OFFS_X	0.00225695549	0.00173902255
+alterado	INS_GYR2OFFS_Y	-0.0210670084	-0.0172573719
+alterado	INS_GYR2OFFS_Z	-0.0019038429	-0.00033270815
+alterado	INS_GYR2_CALTEMP	46.28125	28.40625
+alterado	INS_GYR3OFFS_X	-0.0176518317	-0.0137554258
+alterado	INS_GYR3OFFS_Y	0.0165913962	0.0136679448
+alterado	INS_GYR3OFFS_Z	-0.00549095683	-0.00358527713
+alterado	INS_GYR3_CALTEMP	48.9375	30.09375
+alterado	INS_GYROFFS_X	0.00597577076	0.00462197512
+alterado	INS_GYROFFS_Y	-0.0170984864	-0.0180583671
+alterado	INS_GYROFFS_Z	-0.000593343284	-0.000933822244
+alterado	LOG_FILE_BUFSIZE	172	200
+alterado	LOG_MAV_RATEMAX	10	0
+alterado	MIS_TOTAL	3	0
+alterado	MIXER_FREQ	50	40
+alterado	NTF_LED_TYPES	231	123079
+alterado	PSC_POS_P	0.400000006	0.200000003
+alterado	PSC_VEL_P	2	1
+alterado	RC15_MAX	2000	1900
+alterado	RC15_MIN	1000	1100
+alterado	RC16_MAX	2000	1900
+alterado	RC16_MIN	1000	1100
+alterado	RC3_REVERSED	0	1
+alterado	RC4_TRIM	1513	1507
+alterado	RC5_MAX	2000	1927
+alterado	RC5_MIN	1000	1102
+alterado	RC5_TRIM	1500	1514
+alterado	RC_OVERRIDE_TIME	-1	3
+alterado	RTUN_SPEED_MIN	0.100000001	0.5
+alterado	SCR_HEAP_SIZE	400000	520000
+alterado	SCR_USER2	0	0.137643948
+alterado	SCR_USER3	0	0.00851227436
+alterado	SERIAL2_BAUD	115	57
+alterado	SERIAL2_PROTOCOL	45	2
+alterado	SERVO1_REVERSED	0	1
+alterado	SERVO2_REVERSED	0	1
+alterado	SPEED_MAX	1.5	1.60000002
+alterado	SR2_RC_CHAN	10	1
+alterado	SR3_RC_CHAN	10	1
+alterado	SR4_RC_CHAN	10	1
+alterado	STAT_BOOTCNT	1844	14
+alterado	STAT_FLTTIME	150484	310
+alterado	STAT_RUNTIME	1252891	6235
+alterado	THRO_MAX_LUA	30	100
+alterado	THRO_MIN_LUA	1500	1560
+ausente na leitura atual	VISO_DELAY_MS	10	
+ausente na leitura atual	VISO_ORIENT	0	
+ausente na leitura atual	VISO_POS_M_NSE	0.200000003	
+ausente na leitura atual	VISO_POS_X	0	
+ausente na leitura atual	VISO_POS_Y	0	
+ausente na leitura atual	VISO_POS_Z	0	
+ausente na leitura atual	VISO_QUAL_MIN	0	
+ausente na leitura atual	VISO_SCALE	1	
+alterado	VISO_TYPE	1	0
+ausente na leitura atual	VISO_VEL_M_NSE	0.100000001	
+ausente na leitura atual	VISO_YAW_M_NSE	0.200000003	
+ausente na leitura atual	WENC2_CPR	3200	
+ausente na leitura atual	WENC2_PINA	53	
+ausente na leitura atual	WENC2_PINB	52	
+ausente na leitura atual	WENC2_POS_X	0	
+ausente na leitura atual	WENC2_POS_Y	0	
+ausente na leitura atual	WENC2_POS_Z	0	
+ausente na leitura atual	WENC2_RADIUS	0.0500000007	
+ausente na leitura atual	WENC2_TYPE	0	
+ausente na leitura atual	WENC_CPR	3200	
+ausente na leitura atual	WENC_PINA	-1	
+ausente na leitura atual	WENC_PINB	-1	
+ausente na leitura atual	WENC_POS_X	0	
+ausente na leitura atual	WENC_POS_Y	0	
+ausente na leitura atual	WENC_POS_Z	0	
+ausente na leitura atual	WENC_RADIUS	0.0500000007	
+alterado	WENC_TYPE	2	0
+alterado	WP_PIVOT_ANGLE	0	4
+alterado	WP_PIVOT_DELAY	0	2
+alterado	WP_PIVOT_RATE	90	30
+alterado	WP_RADIUS	0.100000001	0.0500000007
+alterado	WP_SPEED	1.5	1
+alterado	YAWT_TIMEOUT	15	60

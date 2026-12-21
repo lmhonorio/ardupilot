@@ -1,0 +1,28 @@
+Backup dos parâmetros da CubeOrange+ do Rover-1 em 2026-12-16
+Ajuste solicitado  ATC_STR_RAT_MAX de 120 para 60 graus/s
+Confirmação por leitura individual  2026-12-16T12:32:04-03:00
+Computador de destino  grin
+Leitura  USB da Cube na Raspberry Rover-1 (192.168.1.93) via SSH e MAVFTP, arquivo @PARAM/param.pck
+Período das duas leituras, relógio do PC, America/Sao_Paulo  2026-12-16T12:32:08-03:00 a 2026-12-16T12:32:13-03:00
+Período da segunda leitura, salva  2026-12-16T12:32:10-03:00 a 2026-12-16T12:32:13-03:00
+USB  CubePilot CubeOrange+ 250038001451323039383833
+ArduRover  4.5.4  |  revisão informada pelo firmware  6bc220db
+MAVLink  sistema 1  |  componente 1
+HEARTBEAT no início da segunda leitura  MANUAL  |  armado
+
+Revisão local do projeto na data da leitura
+Branch  roverCitenel
+Commit  471a435c08f1489eb823307557294e18f1bfc29e
+Título  feat(rover): prioriza o rumo após P2 e confirma o docking a até 5 cm em HOLD
+O checkout local continha alterações pendentes. A revisão acima identifica o repositório. A revisão do firmware foi lida da própria placa.
+
+Verificação de integridade
+Duas leituras completas da mesma Cube. O cabeçalho de ambas anunciou 1034 parâmetros. A decodificação confirmou todos os nomes únicos e os mesmos tipos nas duas leituras.
+Variações entre as duas leituras  nenhuma
+Os arquivos .param e _QGC.params foram relidos e comparados valor a valor com o pacote binário da segunda captura. A exportação para o QGroundControl também preserva o tipo MAVLink de cada parâmetro.
+
+Comparação com Rover/Parameters/2026-12-16/Rover-1_2026-12-16.param
+1034 parâmetros no backup anterior deste PC, 1034 disponíveis nesta leitura.
+2 valores diferentes entre os nomes comuns, 0 nomes novos e 0 nomes ausentes na lista atual. O firmware pode ocultar parâmetros de recursos desabilitados.
+DIFERENCAS.tsv contém a comparação integral e inclui parâmetros dinâmicos, como pressão e contadores.
+

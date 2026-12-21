@@ -1,0 +1,34 @@
+Backup de parâmetros do rover físico — 2026-12-14
+
+Captura em Rover-1 via MAVProxy e MAVFTP (@PARAM/param.pck da Cube).
+Intervalo da leitura salva (PC, America/Sao_Paulo)  2026-12-14T16:59:05-03:00 a 2026-12-14T16:59:08-03:00
+Relógio da Raspberry durante a leitura (UTC)        2026-12-01T18:23:35.193376+00:00
+Placa                                              CubePilot CubeOrange+
+ArduRover                                          4.5.4
+Sistema / componente MAVLink                       1 / 1
+Quantidade de parâmetros                           1007
+
+Commit de referência do projeto na data do backup
+Branch   roverCitenel
+Commit   471a435c08f1489eb823307557294e18f1bfc29e
+Título   feat(rover): prioriza o rumo após P2 e confirma o docking a até 5 cm em HOLD
+
+Firmware identificado na placa
+Hash curto informado em AUTOPILOT_VERSION           6bc220db
+Commit correspondente na árvore de compilação       6bc220dbb5e7241b8bcf25b2aad514aafbbaaaa3
+
+Verificação
+As duas leituras independentes continham os mesmos 1007 nomes e tipos.
+Entre as leituras, variaram os valores de BARO1_GND_PRESS, BARO2_GND_PRESS.
+Os arquivos contêm todos os valores da segunda leitura. Ambos foram relidos
+e conferidos com os dados da Cube, preservando a precisão de origem.
+
+Arquivos e SHA-256
+Rover-1_2026-12-14.param (ArduPilot / MAVProxy)
+ecf8b453bda20caea3cb0720f7d15e576f7a1597d45c7e678a6b7f31ffed59aa
+
+Rover-1_2026-12-14_QGC.params (QGroundControl)
+6e65d1629075980cbf52aab75908961b5232387de3b1dc75fcbf932b5bcb3664
+
+Pacote binário lido da placa correspondente a esses arquivos
+7d1a52804b0c37f7eb125ade585e98df87983fb860f966fd341023775d33e7d4

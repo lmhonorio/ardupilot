@@ -1,0 +1,43 @@
+Teste de bancada do acionamento CAN na CubeOrange+ · 2026-12-14T17:12:16-03:00
+Rover-1 · ArduRover 4.5.4 · firmware 6bc220db
+Revisão de referência do repositório   471a435c08f1489eb823307557294e18f1bfc29e
+
+Na Cube física
+Os arquivos do perfil CAN e os scripts fastlio-source.lua e system-start.lua foram lidos de volta e comparados byte a byte com a cópia no PC antes da ativação. Os motores comunicam pelo CAN2 a 1 Mbit/s. O perfil CAN está ativo. A leitura final da Cube indicou MANUAL e desarmado.
+CAN_P2_DRIVER=2   CAN_D2_PROTOCOL=10   CAN_P2_BITRATE=1000000
+SCR_ENABLE=1      SCR_HEAP_SIZE=400000   SCR_VM_I_COUNT=100000
+ESC_CAN=1         ESC_STAT=1             ESC_LMASK=6
+ESC_MODE=0        ESC_REV=0              THRO_INV=1
+No PC, o ensaio de inicialização com 400000 bytes carregou os 13 módulos. Os testes Lua de docking, barramento ausente e seletor desativado passaram.
+
+Resultado físico
+O retorno dos C620 chegou nos IDs 0x201, 0x202 e 0x204. O ID 0x203 ficou ausente em três amostras independentes do barramento CAN2. Das 123 mensagens de comando 0x200 observadas, todas indicaram corrente solicitada zero nos quatro campos. A telemetria PWM MAIN 1 a 4 informou 0, 0, 0, 0. O contador do terceiro ESC permaneceu em zero enquanto os demais avançaram.
+Mensagem da própria Cube durante a observação
+ESC rx 5000 5048 0 5009|0 x0@0 dt13
+Ficou pendente o teste de giro, sentido e parada com os quatro motores. Conferir fisicamente o C620 correspondente ao ID 3 e repetir a leitura antes de armar.
+
+Tentativa do operador em MANUAL · telemetria consultada às 17h15 no PC
+A Cube ficou armada por aproximadamente 21 s. As 84 amostras de RC_CHANNELS nesse intervalo registraram variações de 1102 a 1927 µs em RC1 e RC3. Os contadores de telemetria dos ESCs 1, 2 e 4 avançaram de 6001 para 6442. O do ESC 3 permaneceu em zero. As referências de rotação dos lados esquerdo e direito e as correntes comandadas aos três ESCs visíveis permaneceram em zero. O Lua exige feedback recente de todos os motores configurados para liberar a tração em MANUAL. A Cube terminou a tentativa desarmada.
+
+Backup e retorno ao PWM
+Cópia integral da pasta de scripts anterior no cartão   APM/pwm_1214
+Cópia anterior de scripts e parâmetros no PC            Rover/backups/cube_antes_can_20261214_170824
+Para restaurar em bancada, desarmar, selecionar ESC_CAN=0 e mover a nova APM/scripts para uma pasta de reserva. Recolocar APM/pwm_1214 como APM/scripts, restaurar CAN_D2_PROTOCOL=0, SCR_HEAP_SIZE=204800 e SCR_VM_I_COUNT=10000 e reiniciar a Cube. Confirmar o carregamento do alocador PWM antes de usar o rover no piso.
+
+Leitura após a troca   1091 parâmetros
+SHA-256 de Rover-1_CAN.param
+3c8cce437bd4387227164bd59c1a0f4790ca8eef93a7d21063fca9273883ce00
+
+Atualização da bancada em 14/12/2026 — tração parcial pelo rádio em MANUAL
+Perfil instalado na CubeOrange+   r2612-manual-can
+Parâmetro lido após a escrita    ESC_OPT=9 (registro e tração parcial em MANUAL)
+Rollback do modo parcial         ESC_OPT=1 para voltar a exigir todos os motores
+Cópia dos quatro Lua trocados    APM/can_before_partial_1214, no cartão da Cube
+
+Os arquivos instalados foram conferidos byte a byte. A Cube confirmou o reinício do Lua, os 13 módulos e os ESCs 1, 2 e 4 no CAN2. O ID 3 continuou sem feedback. Na verificação inicial em MANUAL desarmado, as três correntes comandadas e as três rotações informadas eram zero.
+
+Os ensaios do controlador Lua em bancada simulada passaram em controle de velocidade e de corrente. Cobriram três rodas disponíveis, uma só roda disponível, perda de uma roda com o rádio acionado, reconexão com retorno ao neutro, perda de rádio, parada de emergência e bloqueio em AUTO e GUIDED com um ESC ausente. O SITL também carregou os 13 módulos com o heap de 400000 bytes da Cube.
+
+Primeira coleta física após habilitar ESC_OPT=9: 210 s em MANUAL desarmado. Nos 840 pacotes ESC_TELEMETRY_1_TO_4, os contadores mudaram de [22017, 22018, 0, 22017] para [26575, 26576, 0, 26575]. Nenhum comando de giro foi testado nesse intervalo. Uma leitura completa dos 1091 parâmetros da placa foi salva em Rover-1_CAN_MANUAL.param.
+SHA-256 de Rover-1_CAN_MANUAL.param
+ff51cb8142b632b452b26bac43edd053318b076f7cd42230a34b37a7b1467361

@@ -1,5 +1,17 @@
 # Histórico de versões do rover
 
+## 21/12/2026 · Mapa da estação 0 e configurações do Rover-1
+
+**Commit** `chore(rover): versiona mapas, parâmetros da Cube e perfis do QGroundControl`
+
+**Base** `2fc9df76ac` em `roverCitenel`, com o QGroundControl `78b569d` em `rover-estacao`.
+
+- [Mapa operacional](../MapasRover/LEIA-ME.txt) com a nuvem, a cobertura do piso, a estação e o pacote para o executor. O ajuste final aproximou o destino 2 cm da parede e preservou a correção lateral. A referência ficou a 34,99 cm da parede.
+- [Parâmetros e preferências](../Parameters/2026-12-21/162756_estacao/COMMIT.txt) com as duas exportações dos 1.064 parâmetros recebidos por MAVFTP em 21/12 e os campos de recarga e LiDAR do painel do Olhe5G-QGC. A Raspberry estava sem acesso por SSH durante o arquivamento.
+- [Revisões anteriores](../Parameters/) de 14, 16 e 18/12, [scripts e parâmetros anteriores ao CAN](../backups/cube_antes_can_20261214_170824/) e [cinco gravações com legendas de telemetria](../Video/) de 03/12.
+
+A validação comparou os dados do mapa após a codificação, releu as duas exportações da Cube e verificou os arquivos de integridade. A restauração em hardware não foi executada.
+
 ## 21/12/2026 · Recuperação do docking e acompanhamento da recarga
 
 **Commit** `feat(rover): isola o canal da estação e ajusta o destino de recarga por mapa`

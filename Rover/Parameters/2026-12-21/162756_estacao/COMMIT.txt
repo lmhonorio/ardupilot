@@ -1,0 +1,15 @@
+Rover-1 · Cube Orange+ · 21/12/2026
+
+Código de referência
+ArduPilot roverCitenel 2fc9df76ace95fe12c190b37e8b4aa1c9846f2ad
+QGroundControl rover-estacao 78b569d7b339b4b9a9d32ad384bea454a2e3c7cb
+
+Origem dos parâmetros
+O arquivo param.pck foi reconstituído a partir da transferência MAVFTP da Cube para o QGroundControl registrada às 16h27min56s de 21/12/2026, horário de Brasília. A Raspberry estava inacessível por SSH no momento do arquivamento. A captura identifica o veículo 1, componente 1. O pacote inclui os valores padrão e contém 1.064 parâmetros.
+
+Os arquivos .param e _QGC.params reproduzem o mesmo pacote. A releitura confirmou todos os nomes, tipos e valores. As últimas mensagens PARAM_VALUE registradas até as 17h12 diferem do pacote somente em STAT_RUNTIME, o contador de tempo em operação. DIFERENCAS.tsv compara os valores do pacote com os do dia 18/12. Há 17 diferenças entre leituras de sensores, calibração e contadores. As revisões acima identificam o código de referência no PC. Não identificam o binário gravado na Cube.
+
+Configuração do aplicativo
+A pasta QGroundControl/cubepilot.org contém o arquivo de preferências do Olhe5G-QGC Daily gravado no PC. Inclui o link UDP ArgoRover, vídeo, mapa e painel de cinco colunas por três linhas. Para restaurar, feche o QGroundControl, preserve as preferências existentes e copie o arquivo para ~/.config/cubepilot.org/. Ajuste o caminho de gravação e a posição da janela em outro computador. Confira as opções de envio de logs antes de usar o perfil.
+
+O arquivo _QGC.params contém parâmetros do veículo. Revise as diferenças antes de aplicar valores no autopiloto, especialmente a calibração específica da placa. Os ajustes da estação estão em Rover/MapasRover.
