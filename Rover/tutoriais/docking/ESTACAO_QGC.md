@@ -1,5 +1,7 @@
 # DOCK, CHARGE e UNDOCK no QGroundControl Rover
 
+Para integrar esses itens a outra IHM, consulte o [guia do desenvolvedor](INTEGRACAO_MISSAO_EXTERNA.md) ou a [versão em PDF](INTEGRACAO_MISSAO_EXTERNA.pdf).
+
 A versão de Linux inclui três modos no seletor do veículo e um item de estação no planejador. O firmware da Cube coordena cada ação. A Raspberry executa a localização e a trajetória usando o mapa salvo e o FAST-LIO. O PC pode fechar o planejador depois do envio se os requisitos de supervisão e os failsafes da instalação permitirem.
 
 **Situação em 18/12/2026.** A Cube Orange+ da Rover-1 recebeu o firmware de estação. Na verificação após a atualização, a Cube informou `ST_ENABLE=1`, desarmada em HOLD. A Raspberry estava configurada para entrada direta, com limite de 5 cm até P1 e parada frontal desligada depois da passagem confirmada. Confira o espaço livre e a configuração do veículo antes de cada ensaio. [Proteção e limites no mapScan](../mid360/MAPA_WEB.md)

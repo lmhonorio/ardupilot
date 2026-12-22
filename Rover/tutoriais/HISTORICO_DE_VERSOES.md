@@ -1,5 +1,13 @@
 # Histórico de versões do rover
 
+## 22/12/2026 · Herelink e integração de missões de estação
+
+**QGroundControl** [`d191745` em rover-estacao](https://github.com/Grin-UFJF/qgroundcontrol-herelink/commit/d19174596b2598a94982087a5c2b50657ca49fde) · **Base do Rover** `17d77fca2c` em `roverCitenel`.
+
+- **Herelink.** O pacote Android separado `com.olhe5g.qgroundcontrol.rover` configura A para armar, B para MANUAL, C para AUTO e D para desarmar em instalações novas com o perfil de botões reconhecido. A versão `4.4.2.3-rover.3` completa a grade com GPS2, recarga, desvio e FAST-LIO. O APK arm64 foi compilado e a assinatura verificada. Essa verificação não mede a resposta dos motores.
+- **Integração.** O [guia para aplicações externas](docking/INTEGRACAO_MISSAO_EXTERNA.md) e o [exemplo Python](../estacao/exemplo_integracao.py) mostram como gerar um plano, codificar os itens em MAVLink 2 e acompanhar o resultado. O exemplo não abre conexão nem inicia missões.
+- **Testes.** Cinco testes locais passaram, incluindo comparação com os planos do QGC e codificação e leitura dos pacotes. O [ensaio em SITL](../estacao/testar_sitl.py) completou as sequências por tempo, tensão e repetição em HOLD, com respostas simuladas da estação. Não houve ensaio físico de missão nessa etapa.
+
 ## 22/12/2026 · Partida do FAST-LIO e tolerâncias de manobra
 
 **Commit** `fix(rover): valida a partida do FAST-LIO e separa as tolerâncias de entrada e saída`

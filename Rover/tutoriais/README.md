@@ -29,6 +29,7 @@ Documentação organizada por componente. Atualização: **16/11/2026**.
 ## Começar por aqui
 
 - [DOCK, CHARGE e UNDOCK no QGroundControl Rover para Linux](docking/ESTACAO_QGC.md).
+- Integração de DOCK, CHARGE e UNDOCK em uma aplicação externa • [guia em PDF](docking/INTEGRACAO_MISSAO_EXTERNA.pdf) · [guia em Markdown](docking/INTEGRACAO_MISSAO_EXTERNA.md) · [exemplo em Python](../estacao/exemplo_integracao.py).
 
 Para o primeiro uso do rover físico, consulte a [referência rápida em duas páginas (PDF)](CHEAT_SHEET_ESSENCIAL.pdf) ou a [versão com comandos para copiar](CHEAT_SHEET_ESSENCIAL.md).
 
