@@ -135,6 +135,15 @@ class StationTest(unittest.TestCase):
         self.poll('ST_EXIT',[self.origin],token=2,value=3)
         self.manager.send.assert_called_with(2,'ST_FAIL')
 
+    def test_saida_com_aviso_de_precisao_libera_proximo_item(self):
+        self.poll('ST_EXIT', [self.origin], value=7)
+        result = dict(id='reverse', state='saída concluída', terminal_precision_miss=True,
+                      distance=.65, hold_confirmed=True, final_pose_stable=True)
+        self.poll('ST_EXIT', status=result)
+        self.manager.send.assert_not_called()
+        self.poll('ST_HELD', status=result)
+        self.manager.send.assert_called_once_with(1, 'ST_DONE')
+
     def test_entry_selected_or_nearest(self):
         for token, arg in [(8,7),(9,-1)]:
             with patch('missao_tag.nearest_order',return_value=({},[])) as search, \

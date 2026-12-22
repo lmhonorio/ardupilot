@@ -1,5 +1,17 @@
 # Histórico de versões do rover
 
+## 22/12/2026 · Partida do FAST-LIO e tolerâncias de manobra
+
+**Commit** `fix(rover): valida a partida do FAST-LIO e separa as tolerâncias de entrada e saída`
+
+**Base** `021c4cb078` em `roverCitenel`.
+
+- **Localização.** A inicialização aguarda dados recentes do MID360 e da IMU e verifica o sincronismo entre nuvem e odometria. O monitor trata saltos do relógio da Raspberry. [Verificação na partida](mid360/MAPA_WEB.md#localização-ao-ligar-a-raspberry)
+- **Entrada.** A tolerância de docking é de 5 cm. O mapScan distingue o limite ativo do valor usado na última tentativa. A navegação avulsa em X,Y mantém os 2 cm. [Executor](../mid360/mapa_web/executar_xy.py)
+- **Saída.** A referência de 50 cm serve para diagnóstico. Depois da confirmação de etapa final, pose válida, HOLD e repouso, um erro de precisão na ré gera aviso e permite continuar a missão. [Controle de parada](../mid360/mapa_web/localizacao_xy.py)
+
+Passaram 217 testes do mapScan e docking e quatro do monitor de relógio. No ensaio físico de 22/12, a Cube confirmou HOLD e a última leitura ficou a 2,32 cm do destino. O FAST-LIO não confirmou repouso em oito segundos e a missão foi interrompida antes da recarga. A causa da instabilidade permanece em investigação.
+
 ## 21/12/2026 · Mapa da estação 0 e configurações do Rover-1
 
 **Commit** `chore(rover): versiona mapas, parâmetros da Cube e perfis do QGroundControl`

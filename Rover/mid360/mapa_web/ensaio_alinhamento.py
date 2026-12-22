@@ -69,6 +69,7 @@ if __name__ == "__main__":
     print("Mediana, P95 e máximo por coluna")
     print("Rumo (graus), XY (cm), lateral (cm), avanço além do plano (cm com sinal), P1 (cm)")
     print(np.percentile(a, [50, 95, 100], axis=0).round(3))
-    print("Além do plano:", sum(a[:, 3] > 0), "XY > 5 cm:", sum(a[:, 1] > 5), "Rumo > 3 graus:", sum(a[:, 0] > 3))
-    if len(a) != len(out) or np.any(a[:, 3] > 0) or np.any(a[:, 1] > 5) or np.any(a[:, 0] > 3):
+    limit_cm = 100 * localizacao_xy.DOCK_ARRIVAL_M
+    print("Além do plano:", sum(a[:, 3] > 0), f"XY > {limit_cm:g} cm:", sum(a[:, 1] > limit_cm), "Rumo > 3 graus:", sum(a[:, 0] > 3))
+    if len(a) != len(out) or np.any(a[:, 3] > 0) or np.any(a[:, 1] > limit_cm) or np.any(a[:, 0] > 3):
         raise SystemExit(1)

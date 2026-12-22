@@ -47,6 +47,16 @@ HARNESS = r"""
  await refresh();check(!approachPoints&&!route.length,'stale session');
  job.report_age_s=0;state.live_connected=false;
  await refresh();check(!pose&&!approachPoints&&!route.length,'disconnect');
+ Object.assign(job,{kind:'docking',state:'interrompida',distance:.04534558,heading_error_deg:0,
+                    active_dock_tolerance_m:.05,arrival_tolerance_m:.02});
+ await refresh();
+ const info=()=>el('dockErrors').textContent;
+ check(info().includes('Limite de entrada ativo 5 cm')&&info().includes('limite desta tentativa 2 cm')&&
+       info().includes('4.53 cm'),'active vs historical '+info());
+ job.online=false;
+ await refresh();check(!info().includes('ativo'),'offline limit');
+ job.online=true;job.arrival_tolerance_m=.05;
+ await refresh();check(info().includes('ativo 5 cm')&&!info().includes('tentativa 2 cm'),'new limit');
  document.body.dataset.result='ok';
 })().catch(e=>document.body.dataset.result=String(e.stack));
 """

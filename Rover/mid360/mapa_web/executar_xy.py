@@ -104,8 +104,8 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
         sync = TimeSynchronizer([cloud, odometry], 12)
         sync.registerCallback(pair)
         hold_since = hold_start_monotonic = awaiting_lidar_since = None
-        hold_check = ParadaXY()
-        measured_arrival = ParadaXY()
+        hold_check = ParadaXY(exiting=exiting)
+        measured_arrival = ParadaXY(exiting=exiting)
         stopped_observations = StableFix()
         terminal_result = None
         ctl = mission = telemetry = source = None
@@ -308,7 +308,7 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                 update(motion_filter_active=False, model_weight=0., model_innovation_m=None)
             if hold_since is not None:
                 with ctl.lock:
-                    if docking:
+                    if docking or exiting:
                         ctl.check()
                     state = ctl.state
                     if (not state.connected or not held() or
@@ -317,7 +317,7 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                 if docking and now-hold_start_monotonic > 8.:
                     update(checking_final_hold=False, hold_confirmed=True, final_pose_stable=False,
                            stage='parada sem confirmação do FAST-LIO')
-                    raise ValueError('HOLD confirmado, mas o FAST-LIO não confirmou repouso dentro de 5 cm do destino')
+                    raise ValueError(f'HOLD confirmado, mas o FAST-LIO não confirmou repouso dentro de {100*DOCK_ARRIVAL_M:g} cm do destino')
                 if not docking and now-hold_start_monotonic > 6:
                     raise ValueError('Parada final instável em HOLD. Confira o erro X,Y e o rumo no mapa.')
             elif ctl is not None:
@@ -418,6 +418,8 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                         yaw_error = math.remainder(approach.heading-pose[3], 2*math.pi)
                         result.update(axis_heading_deg=math.degrees(approach.heading),
                                       heading_error_deg=math.degrees(yaw_error))
+                    if exiting:
+                        result.update(arrival_tolerance_m=hold_check.radius, xy_error_cm=100. * result['distance'])
                     if docking and approach.heading is not None and matches >= 3:
                         delta = approach.arrival.goal - pose[:2]
                         axis = approach.arrival.axis
@@ -472,11 +474,11 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                                                     final_pose_stable=True, recovering=False, checking_final_hold=False,
                                                     arrival_tolerance_m=DOCK_ARRIVAL_M,
                                                     message=('Frenagem na estação' if native else 'HOLD') +
-                                                            ' e repouso até 5 cm do destino confirmados pelo FAST-LIO')
+                                                            f' e repouso até {100*DOCK_ARRIVAL_M:g} cm do destino confirmados pelo FAST-LIO')
                                     if final_retried or dock_needs_hold(measured):
                                         update(**dict(result, hold_confirmed=True, final_pose_stable=True,
                                                       checking_final_hold=False, stage='parada fora do destino', terminal_precision_miss=True))
-                                        raise ValueError(f"HOLD fora do raio de 5 cm: erro X,Y {result['xy_error_cm']:.1f} cm")
+                                        raise ValueError(f"HOLD fora do raio de {100*DOCK_ARRIVAL_M:g} cm: erro X,Y {result['xy_error_cm']:.1f} cm")
                                     final_retried = True
                                     stopped_observations = StableFix()
                                     recover('Parada antes do destino. Revalidando a posição para a aproximação final.')
@@ -484,16 +486,21 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                                 if exiting:
                                     if not stopped_observations.observe(ts, raw, measured):
                                         continue
-                                    if result['distance'] > hold_check.radius or abs(yaw_error) > hold_check.yaw_tolerance:
-                                        update(**dict(result, hold_confirmed=True, final_pose_stable=True,
-                                                      terminal_precision_miss=True))
-                                        raise ValueError(f"Parada fora da tolerância: erro X,Y {result['distance']:.3f} m, "
-                                                         f"erro de rumo {math.degrees(yaw_error):+.1f}°")
-                                elif not hold_check.observe(pose[:2], result['distance'], ts, yaw_error):
+                                    if (approach.index != len(approach.points)-1 or
+                                            not all(map(math.isfinite, (result['distance'], yaw_error)))):
+                                        raise ValueError('Saída sem confirmação da etapa ou da pose final')
+                                    miss = not hold_check.accepts(result['distance'], yaw_error)
+                                    message = (f"Saída concluída em repouso. Erro X,Y {result['xy_error_cm']:.1f} cm "
+                                               f"e rumo {math.degrees(yaw_error):+.1f}°.")
+                                    if miss:
+                                        message += ' Fora da referência de precisão, sem bloquear a missão.'
+                                        node.get_logger().warning(message)
+                                    return dict(result, message=message, stage='saída concluída',
+                                                hold_confirmed=True, final_pose_stable=True,
+                                                checking_final_hold=False, terminal_precision_miss=miss)
+                                if not hold_check.observe(pose[:2], result['distance'], ts, yaw_error):
                                     continue
-                                message = ('Saída em ré concluída 1 m além de P2' if exiting else
-                                           'Parada confirmada no destino do MID360')
-                                return dict(result, message=message)
+                                return dict(result, message='Parada confirmada no destino do MID360')
                         continue
                     access_command = None
                     if docking and matches >= 3:
@@ -679,8 +686,7 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                         measured_yaw = (math.remainder(approach.heading-measured[3], math.tau)
                                         if approach.heading is not None else 0.)
                         confirmed = False
-                        if (final_leg and measured_distance <= measured_arrival.radius and
-                                abs(measured_yaw) <= measured_arrival.yaw_tolerance):
+                        if final_leg and (exiting or measured_arrival.accepts(measured_distance, measured_yaw)):
                             confirmed = measured_arrival.observe(measured[:2], measured_distance, ts, measured_yaw)
                         else:
                             measured_arrival.reset()
@@ -695,7 +701,10 @@ def navigate(meta, reference, cancelled, update, passive=False, *, resume=None):
                         if done and confirmed and matches >= 3:
                             update(**result, checking_final_hold=True)
                             send_velocity(0., 0.)
-                            ctl.finish(require_hold=True)
+                            if exiting:
+                                ctl.hold_for_recovery(final_measurement=True)
+                            else:
+                                ctl.finish(require_hold=True)
                             hold_since = time.time()
                             hold_start_monotonic = time.monotonic()
                             continue

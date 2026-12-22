@@ -24,6 +24,22 @@ class OrdemXY(unittest.TestCase):
                          id=uuid.uuid4().hex, stamp=time.time(), origin=[0,0,0],
                          goal=[1,0], pose=[0,0,0,0], sign=1, yaw=0, exclusion=0)
 
+    def test_startup_publishes_active_limit_and_preserves_last_attempt(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ordem_xy, 'ROOT', Path(tmp)):
+            ordem_xy.publish_startup(.02)
+            self.assertEqual(ordem_xy.status(), dict(state='livre',active_dock_tolerance_m=.02))
+            ordem_xy.record('interrompida', kind='docking', arrival_tolerance_m=.02,
+                            distance=.04534558, active_dock_tolerance_m=.02)
+            before = ordem_xy.status()
+            path = Path(tmp)/'status.json'
+            stamp = path.stat().st_mtime_ns
+            ordem_xy.publish_startup(.05)
+            self.assertEqual(ordem_xy.status(), dict(before, active_dock_tolerance_m=.05))
+            self.assertEqual(path.stat().st_mtime_ns, stamp)
+            ordem_xy.record('executando',kind='docking')
+            ordem_xy.publish_startup(.05)
+            self.assertEqual(ordem_xy.status()['state'], 'interrompida')
+
     def test_floor_survives_wire_and_frame_change_without_filling_gaps(self):
         import cobertura
         cells = {(x,y) for x in range(-10,11) for y in range(-8,9) if x != 0}
@@ -331,7 +347,9 @@ class OrdemXY(unittest.TestCase):
         route.step([-.99,0.,0.,0.],.15)
         for i in range(6):
             route.step([-.07+.006*i,.002,0.,.01],.25+.1*i)
-        for i,dist in enumerate((.018,.043,.08)):
+        # At 18 mm the moving rover still has room before the new stop threshold.
+        self.assertFalse(route.step([-.018,.002,0.,.01],.8)[3])
+        for i,dist in enumerate((.011,.043,.08)):
             v,w,_,done = route.step([-dist,.002,0.,.01],.85+.1*i)
             self.assertTrue(done)
             self.assertEqual((v,w),(0.,0.))
@@ -520,7 +538,14 @@ class OrdemXY(unittest.TestCase):
         path.step([-1.14,0.,0.,0.], 1.)
         self.assertEqual(path.index, 2)
         for t in (1.2, 1.4, 1.6, 1.8, 2.):
-            self.assertEqual(path.step([-.014,0.,0.,0.], t), (0., 0., .014, True))
+            self.assertEqual(path.step([-.012,0.,0.,0.], t), (0., 0., .012, True))
+
+    def test_entrada_quase_parada_a_14_mm(self):
+        from localizacao_xy import Aproximacao
+        ctrl = Aproximacao([0.,0.], [.2,0.], docking=True)
+        for t in (0., .2):
+            self.assertFalse(ctrl.step([-.014,0.,0.,0.], t)[3])
+        self.assertEqual(ctrl.step([-.014,0.,0.,0.], .4), (0.,0.,.014,True))
 
     def test_pulso_calibrado_de_p2_e_frenagem(self):
         import json

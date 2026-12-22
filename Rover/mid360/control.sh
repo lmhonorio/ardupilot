@@ -6,7 +6,8 @@ remote=${ROVER_REMOTE:-$(python3 "$(dirname -- "${BASH_SOURCE[0]}")/../rede/rede
 [[ "$remote" =~ ^[a-zA-Z0-9_.-]+@[a-zA-Z0-9_.-]+$ ]] || exit 2
 case "${1:-help}" in
   up)
-    ssh "$remote" 'mkdir -p ~/mid360/run'
+    ssh "$remote" 'mkdir -p ~/mid360/{run,fast_lio_raspberry}'
+    scp "$here/fast_lio_raspberry/monitor_relogio.py" "$remote:mid360/fast_lio_raspberry/"
     scp "$here"/{descobrir.py,rede.py,testar.py,compose.yaml,mid360.json,livox.yaml,enviar.py} "$remote:mid360/"
     ssh "$remote" 'set -e; docker run --rm --network host --cap-add NET_ADMIN -v "$HOME/mid360:/mid360" rover-companion:jazzy python /mid360/rede.py up; cd ~/mid360; docker compose up -d'
     ;;

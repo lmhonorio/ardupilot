@@ -10,11 +10,32 @@ import uuid
 import numpy as np
 
 import ordem_xy as orders
-from localizacao_xy import SaidaDock
+from localizacao_xy import DOCK_ARRIVAL_M, ParadaXY, SaidaDock
 from saida_dock import AutoEdge, DockReference, handoff, sources
 
 
 class SaidaTest(unittest.TestCase):
+    def test_tolerancia_exclusiva_da_saida(self):
+        check = ParadaXY(exiting=True)
+        self.assertTrue(check.accepts(.10, math.radians(2)))
+        self.assertTrue(check.accepts(.10447171, math.radians(.006)))
+        self.assertTrue(check.accepts(.13070679, math.radians(-.66)))
+        self.assertTrue(check.accepts(.50, 0.))
+        self.assertFalse(check.accepts(.5001, 0.))
+        self.assertFalse(check.accepts(.05, math.radians(2.1)))
+        self.assertEqual(ParadaXY().radius, .02)
+        self.assertEqual(DOCK_ARRIVAL_M, .05)
+
+    def test_re_aceita_parada_estavel_antes_ou_depois_do_alvo(self):
+        for x in (-3.91, -4.09, -4.55):
+            with self.subTest(x=x):
+                route = SaidaDock([0,0], dict(center=[.3,0,.4],across=[0,-1,0]))
+                route.index = 2
+                for i in range(6):
+                    v, w, _, done = route.step([x,0,0,0], 1.+i*.2)
+                    self.assertEqual((v,w), (0.,0.))
+                    self.assertEqual(done, i == 5)
+
     def test_hold_freia_pela_velocidade_real_de_re(self):
         route = SaidaDock([0,0], dict(center=[.3,0,.4],across=[0,-1,0]))
         route.index=2

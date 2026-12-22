@@ -31,4 +31,4 @@ services:
     <<: *common
     container_name: rover-mid360-fastlio
     depends_on: [adapter]
-    command: [python3, /test/monitor_relogio.py, /opt/rover/Rover/ros2/install/lib/fast_lio/fastlio_mapping, --ros-args, --params-file, /test/config.yaml, -r, '__node:=fastlio_mid360_pi_test', -r, '/Odometry:=/lio_pi/odometry', -r, '/cloud_registered:=/lio_pi/cloud_registered', -r, '/path:=/lio_pi/path', -r, '/map_save:=/lio_pi/map_save']
+    command: [python3, /test/monitor_relogio.py, --aguardar-mid360, /opt/rover/Rover/ros2/install/lib/fast_lio/fastlio_mapping, --ros-args, --params-file, /test/config.yaml, -r, '__node:=fastlio_mid360_pi_test', -r, '/Odometry:=/lio_pi/odometry', -r, '/cloud_registered:=/lio_pi/cloud_registered', -r, '/path:=/lio_pi/path', -r, '/map_save:=/lio_pi/map_save']

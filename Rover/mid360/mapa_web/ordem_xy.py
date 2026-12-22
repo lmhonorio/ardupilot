@@ -67,7 +67,7 @@ def decode(payload):
     return m, points
 
 
-def atomic(path, data):
+def atomic(path, data, *, preserve_mtime_ns=None):
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
         tmp = Path(f.name)
         try:
@@ -75,6 +75,8 @@ def atomic(path, data):
             f.flush()
             os.fsync(f.fileno())
             os.chmod(tmp, 0o644)
+            if preserve_mtime_ns is not None:
+                os.utime(tmp, ns=(preserve_mtime_ns, preserve_mtime_ns))
             os.replace(tmp, path)
         finally:
             tmp.unlink(missing_ok=True)
@@ -428,8 +430,22 @@ def resume_passage(job, stamp, raw):
         return status()
 
 
+def publish_startup(dock_tolerance):
+    """Anuncia o limite carregado sem reemitir a última entrada como evento novo."""
+    path = ROOT/'status.json'
+    with locked():
+        old = status()
+        old['active_dock_tolerance_m'] = dock_tolerance
+        if old['state'] in ACTIVE:
+            record(**dict(old, state='interrompida', message='Executor reiniciado'))
+        else:
+            # O PC usa a idade deste arquivo para decidir se deve capturar fotos.
+            mtime = path.stat().st_mtime_ns if path.exists() else None
+            atomic(path, json.dumps(old, allow_nan=False).encode(), preserve_mtime_ns=mtime)
+
+
 def worker():
-    from executar_xy import navigate
+    from executar_xy import DOCK_ARRIVAL_M, navigate
     from evidencias_docking import CAMERA_URL, SAMSUNG_URL, EvidenciasDocking
     from docking_apriltag.config import load
     try:
@@ -439,18 +455,14 @@ def worker():
     evidence = EvidenciasDocking(ROOT / 'evidencias_docking', os.getenv('ROVER_DOCK_CAMERA_URL', CAMERA_URL),
                                  os.getenv('ROVER_CAMERA_URL', samsung))
     ROOT.mkdir(parents=True, exist_ok=True)
-    with locked():
-        old = status()
-        if old.pop('state') in ACTIVE:
-            record('interrompida', **dict(old, message='Executor reiniciado'))
-        elif not (ROOT/'status.json').exists():
-            record('livre')
+    publish_startup(DOCK_ARRIVAL_M)
     while True:
         with locked():
             old = status()
             if old.pop('state') != 'recebida':
                 old = None
             else:
+                old['active_dock_tolerance_m'] = DOCK_ARRIVAL_M
                 record('executando', **old)
         if old is None:
             time.sleep(.2)

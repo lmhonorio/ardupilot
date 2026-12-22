@@ -464,15 +464,18 @@ async function refresh(){
  if(obsolete())return;
  chargingGpsWait=state.charging_gps_wait ?? null;
  const job=state.xy||{};
+ const activeLimit=job.online&&Number.isFinite(job.active_dock_tolerance_m)
+   ?'Limite de entrada ativo '+(100*job.active_dock_tolerance_m).toFixed(0)+' cm':'';
  const measured=job.kind==='docking'&&Number.isFinite(job.distance)&&Number.isFinite(job.heading_error_deg);
  if(measured){
    const cm=job.xy_error_cm??100*job.distance,deg=job.heading_error_deg;
    const cost=job.dock_cost??(cm*cm+2*deg*deg);
    const live=job.state==='executando'&&job.online&&job.report_age_s>=0&&job.report_age_s<3;
    const bearing=Number.isFinite(job.target_bearing_error_deg)?' · Frente → destino '+job.target_bearing_error_deg.toFixed(1)+'°':'';
-   const tolerance=Number.isFinite(job.arrival_tolerance_m)?' (limite '+(100*job.arrival_tolerance_m).toFixed(0)+' cm)':'';
-   el('dockErrors').textContent=(live?'Docking':'Última medição de docking')+' · Erro XY '+cm.toFixed(2)+' cm'+tolerance+' · Erro de rumo no eixo '+deg.toFixed(2)+'°'+bearing+' · J = '+cost.toFixed(2);
- }else{el('dockErrors').textContent=''}
+   const tolerance=Number.isFinite(job.arrival_tolerance_m)&&(!activeLimit||job.arrival_tolerance_m!==job.active_dock_tolerance_m)
+     ?' (limite desta tentativa '+(100*job.arrival_tolerance_m).toFixed(0)+' cm)':'';
+   el('dockErrors').textContent=(activeLimit?activeLimit+' · ':'')+(live?'Docking':'Última medição de docking')+' · Erro XY '+cm.toFixed(2)+' cm'+tolerance+' · Erro de rumo no eixo '+deg.toFixed(2)+'°'+bearing+' · J = '+cost.toFixed(2);
+ }else{el('dockErrors').textContent=activeLimit}
  const list=state.files.join();
  if(list!==seen){
    seen=list;

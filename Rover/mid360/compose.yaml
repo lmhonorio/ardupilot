@@ -15,7 +15,8 @@ services:
       TINI_SUBREAPER: '1'
     volumes:
       - .:/mid360:ro
-    command: [ros2, run, livox_ros_driver2, livox_ros_driver2_node, --ros-args, --params-file, /mid360/livox.yaml, -r, livox/lidar:=/mid360/points, -r, livox/imu:=/mid360/imu]
+    # Reinicie também a temporização do driver quando a Cube acertar a hora da Pi.
+    command: [python3, /mid360/fast_lio_raspberry/monitor_relogio.py, /opt/rover/Rover/ros2/install/lib/livox_ros_driver2/livox_ros_driver2_node, --ros-args, --params-file, /mid360/livox.yaml, -r, livox/lidar:=/mid360/points, -r, livox/imu:=/mid360/imu]
     logging:
       driver: json-file
       options: {max-size: 10m, max-file: '2'}

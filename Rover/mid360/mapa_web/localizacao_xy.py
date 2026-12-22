@@ -9,12 +9,15 @@ from ordem_xy import DOCK_OFFSETS_M, docking_points
 from scipy.spatial import cKDTree
 
 ARRIVAL_M = .02
+EXIT_ARRIVAL_M = .50  # Referência de precisão após a ré, sem bloquear a missão.
 ARRIVAL_YAW = math.radians(2.)
 DOCK_SLOW_RADIUS_M = 2.
 DOCK_SPEED_SCALE = .5
 DOCK_PASSAGE_MIN_M_S = .05
 DOCK_ARRIVAL_M = .05
-DOCK_CAPTURE_M = .019
+# Leave room for pose noise between the stop request and the stable HOLD fix.
+DOCK_CAPTURE_M = .012
+DOCK_SETTLE_M = .014
 DOCK_PLANE_MARGIN_M = .006
 DOCK_CRUISE_M_S = .12
 DOCK_TURN_LIMIT = .45
@@ -156,18 +159,22 @@ def command(pose, goal, *, steering_vector=None, stop_radius=ARRIVAL_M):
 
 
 class ParadaXY:
-    """Confirma uma janela contínua de posições estáveis no mesmo lado da tolerância."""
+    """Exige estabilidade. Na saída a precisão é avaliada apenas para diagnóstico."""
 
-    def __init__(self):
-        self.radius = ARRIVAL_M
+    def __init__(self, *, exiting=False):
+        self.exiting = exiting
+        self.radius = EXIT_ARRIVAL_M if exiting else ARRIVAL_M
         self.yaw_tolerance = ARRIVAL_YAW
         self.reset()
 
     def reset(self):
         self.anchor = self.last_stamp = None
 
+    def accepts(self, distance, yaw_error):
+        return distance <= self.radius and abs(yaw_error) <= self.yaw_tolerance
+
     def observe(self, xy, distance, stamp, yaw_error=0.):
-        inside = distance <= self.radius and abs(yaw_error) <= self.yaw_tolerance
+        inside = self.exiting or self.accepts(distance, yaw_error)
         if (self.anchor is None or not 0 < stamp-self.last_stamp <= .55 or
                 inside != self.inside or math.dist(xy, self.anchor) > .006 or
                 abs(math.remainder(yaw_error-self.anchor_yaw, 2*math.pi)) > math.radians(1.)):
@@ -276,7 +283,7 @@ class AxisPivot:
 class Aproximacao:
     """Segue o eixo e trava a translação ao cruzar o plano do destino."""
 
-    def __init__(self, goal, wall_center=None, *, docking=False):
+    def __init__(self, goal, wall_center=None, *, docking=False, exiting=False):
         self.goal = np.asarray(goal, dtype=float)
         self.wall = None if wall_center is None else np.asarray(wall_center[:2], dtype=float)
         self.axis = None
@@ -289,7 +296,7 @@ class Aproximacao:
         self.turn_trim = 0.
         self.next_creep = 0.
         self.creep_until = 0.
-        self.settling = ParadaXY()
+        self.settling = ParadaXY(exiting=exiting)
         self.creep_boost = 0.
         self.last_stamp = None
         self.progress = deque()
@@ -351,12 +358,12 @@ class Aproximacao:
         self.crossed |= remaining <= 0
         can_settle = (self.stopped or self.last_stamp is None or remaining <= inner or
                       (elapsed >= .40 and closing_speed < .002))
-        self.stopped = self.crossed or distance <= inner or (can_settle and distance <= ARRIVAL_M)
+        self.stopped = self.crossed or distance <= inner or (can_settle and distance <= self.settling.radius)
         if self.stopped:
             v = w = 0.
             self.creep_boost = 0.
             # Hysteresis avoids restarting a pivot on small pose noise once centred.
-            if self.wall is not None and distance <= ARRIVAL_M:
+            if not self.settling.exiting and self.wall is not None and distance <= ARRIVAL_M:
                 if abs(axis_error) > ARRIVAL_YAW:
                     self.trimming = True
                 elif abs(axis_error) <= ARRIVAL_YAW*.60:
@@ -409,7 +416,7 @@ class Aproximacao:
 
     def dock_segment(self, distance, remaining, closing_speed, yaw_rate, elapsed, dt, speed_scale, on_axis=False):
         self.stopped |= (dock_stop_requested(distance, remaining) or
-                         (distance <= DOCK_ARRIVAL_M and elapsed >= .4 and closing_speed < .008
+                         (distance <= DOCK_SETTLE_M and elapsed >= .4 and closing_speed < .008
                           and abs(self.steering_error) <= math.radians(3.)))
         if self.stopped:
             return 0., 0., distance, True
@@ -608,7 +615,7 @@ class SaidaDock:
         self.heading = math.atan2(-self.outward[1], -self.outward[0])
         self.index = 0
         self.previous_xy = None
-        self.arrival = Aproximacao(final, final + self.outward)
+        self.arrival = Aproximacao(final, final + self.outward, exiting=True)
         self.arrival.axis = self.outward
         self.reverse_samples = deque()
 

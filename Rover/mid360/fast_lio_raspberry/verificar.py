@@ -63,7 +63,7 @@ def main():
                 median_age_s=float(np.median(ages)) if ages else None,
                 p95_age_s=float(np.percentile(ages,95)) if ages else None,
                 max_age_s=max(ages,default=None), max_stamp_gap_s=max_gap)
-            out['passed'] = bool(ok and len(paired)>=3 and fresh==len(paired) and max_gap<=.55
+            out['passed'] = bool(ok and min(sizes, default=0)>0 and len(paired)>=10 and fresh==len(paired) and max_gap<=.55
                                  and -.1 <= time.time()-paired[-1]/1e9 < .55)
         if a.stationary:
             out['stationary_passed']=bool(positions) and max(out['position_span_m'])<.1

@@ -14,7 +14,7 @@ from recuperacao_dock import match_station, station_camera, tag_seed
 
 class Recovery(TestCase):
     def run_job(self, *, goal=.36, intervention=None, outage=True, selection=None, passive=False, kind='docking',
-                native=False, source_at=0., preheld=False):
+                native=False, source_at=0., preheld=False, initial_side=0., exit_overrun=0.):
         clock, x, v = 100., 0., 0.
         self.commands = []
         node = mock.Mock()
@@ -77,9 +77,9 @@ class Recovery(TestCase):
                     elif action == 'ST_GO':
                         assert clock >= source_at
                         self.latest = clock, 123, 'ST_DOCK', -1
-            ctl = NativeControl(node,123,False)
+            ctl = NativeControl(node,123,kind=='saida')
             ctl.state_cb(state('AUTO'))
-            ctl.latest = clock,123,'ST_HELD' if preheld else 'ST_DOCK',-1
+            ctl.latest = clock,123,'ST_HELD' if preheld else ctl.action,-1
             node.count_publishers.return_value = 0
         else:
             ctl = FakeControl(node)
@@ -87,7 +87,10 @@ class Recovery(TestCase):
         def tick(_delay):
             nonlocal clock, x
             clock += .1
-            if goal > .1:
+            if kind == 'saida' and ctl.phase == 'hold_do_executor':
+                # Coast in small increments after braking, without teleporting the LiDAR.
+                x = max(goal-exit_overrun, x-.08)
+            elif abs(goal) > .1:
                 x += v*.1
             mode, armed = ctl.state.mode, ctl.state.armed
             if selection is not None and filter_callback is not None:
@@ -104,21 +107,24 @@ class Recovery(TestCase):
                 ctl.latest = (clock, *ctl.latest[1:])
             ctl.state_cb(state(mode, armed))
             lidar = not outage or not 101.6 < clock < 106.5
-            if intervention == 'perda_final' and mode=='HOLD':
+            if intervention == 'perda_final' and (mode=='HOLD' or ctl.phase=='hold_do_executor'):
                 lidar = False
             if lidar:
                 odom = state(mode)
                 odom.pose = Msg(pose=Msg(orientation=Msg(x=0.,y=0.,z=0.,w=1.)))
                 pair(Msg(header=Msg(frame_id='camera_init')), odom)
-            assert clock < 150, (ctl.phase, x, events, reports[-1:])
+            assert clock < (165 if kind == 'saida' else 150), (ctl.phase, x, events, reports[-1:])
         meta = dict(floor_runs=[[y,-70,70] for y in range(-12,13)],kind=kind, tag_id=0, goal=[goal,0.], sign=1, origin=[0.,0.,0.],
                     wall=dict(center=[goal+.3,0.,.2],across=[0,-1,0],up=[0,0,1]),
                     wall_center=[goal+.3,0.,.2], pose=[0.,0.,0.,0.], stamp=clock,
                     yaw=0., exclusion=.4, motion_filter=True)  # map acquired with the experimental layer
-        lateral, yaw = (.13, math.radians(11.)) if intervention=='erro_residual' else (0.,0.)
+        lateral, yaw = (.13, math.radians(11.)) if intervention=='erro_residual' else (initial_side,0.)
         meta['pose'][1], meta['pose'][3] = lateral, yaw
         if kind == 'xy':
             meta['wall'] = meta['wall_center'] = None
+        if kind == 'saida':
+            meta['charging_xy'] = [0.,0.]
+            meta['wall']['center'] = [.3,0.,.2]
         with contextlib.ExitStack() as stack:
             def replace(target, value):
                 stack.enter_context(mock.patch(target, value))
@@ -162,6 +168,25 @@ class Recovery(TestCase):
             return worker.navigate(meta, reference, lambda: intervention=='cancel' and
                                    ctl.phase=='hold_do_executor', lambda **kw:reports.append(kw), passive=passive)
 
+    def test_saida_em_missao_confirma_parada_mesmo_fora_da_referencia(self):
+        for overrun in (.10447171, .50, .65):
+            with self.subTest(overrun=overrun):
+                result = self.run_job(goal=-4., kind='saida', native=True, outage=False,
+                                      exit_overrun=overrun)
+                self.assertTrue(result['hold_confirmed'] and result['final_pose_stable'])
+                self.assertFalse(result['checking_final_hold'])
+                self.assertEqual(result['arrival_tolerance_m'], .5)
+                self.assertAlmostEqual(result['distance'], overrun)
+                self.assertEqual(result['terminal_precision_miss'], overrun > .50)
+                self.assertEqual(self.events[-1], 'ST_STOP')
+                self.assertNotIn('ST_FAIL', self.events)
+
+    def test_saida_nao_avanca_sem_pose_ou_com_intervencao(self):
+        for intervention in ('perda_final', 'radio', 'disarm', 'cancel'):
+            with self.subTest(intervention=intervention), self.assertRaises(ValueError):
+                self.run_job(goal=-4., kind='saida', native=True, outage=False,
+                             intervention=intervention, exit_overrun=.65)
+
     def test_waits_for_externalnav_without_repeated_release(self):
         result = self.run_job(goal=1.27, native=True, outage=False, source_at=120.)
         self.assertTrue(result['p1_confirmed'] and result['final_pose_stable'])
@@ -188,7 +213,7 @@ class Recovery(TestCase):
         self.assertTrue(result['p1_confirmed'] and result['final_pose_stable'])
         self.assertTrue(any(v > 0 for v, _ in self.commands))
         self.assertEqual([e for e in self.events if e != 'ST_MOVE'], ['ST_STOP', 'ST_GO', 'ST_STOP'])
-        self.assertLessEqual(result['distance'],.05)
+        self.assertLessEqual(result['distance'],.02)
 
     def test_real_order_requires_measured_p1_after_localization_recovery(self):
         result=self.run_job(goal=1.27)
@@ -203,7 +228,7 @@ class Recovery(TestCase):
             result = self.run_job(goal=3.38, native=True, intervention='retorno_no_eixo', outage=False)
         self.assertTrue(result['p1_confirmed'] and result['hold_confirmed'])
         self.assertTrue(any(r.get('via_p2') and r['obstacle_avoidance'] is False for r in self.reports))
-        self.assertLessEqual(result['distance'],.05)
+        self.assertLessEqual(result['distance'],.02)
 
     @mock.patch.dict('os.environ', DOCK_AVOIDANCE='1')
     def test_final_mapped_obstacle_vetoes_motion(self):
@@ -321,6 +346,18 @@ class Recovery(TestCase):
                 with self.assertRaises(ValueError):
                     self.run_job(intervention=intervention)
                 self.assertEqual(self.events,modes)
+
+    def test_limite_de_entrada_em_hold(self):
+        for distance in (.04105084035776363, .04534558393820036, .05):
+            with self.subTest(distance=distance):
+                accepted = self.run_job(goal=0., initial_side=distance, outage=False)
+                self.assertTrue(accepted['final_pose_stable'])
+                self.assertIn('5 cm', accepted['message'])
+                self.assertAlmostEqual(accepted['distance'], distance)
+                self.assertEqual(self.events, ['HOLD'])
+        with self.assertRaisesRegex(ValueError, 'fora do raio de 5 cm'):
+            self.run_job(goal=0., initial_side=.0501, outage=False)
+        self.assertEqual(self.events, ['HOLD'])
 
     def test_plano_alcancado_fora_do_disco_interrompe_em_hold(self):
         with self.assertRaisesRegex(ValueError, 'fora do raio de 5 cm'):
